@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from DataManager import (
+    RowsFunctionCodec,
     RowsDocumentRepository,
     CsvHeaderField, CsvHeaderOptions, CsvOptions, CsvSerializer, FileReader, FileService,
     JsonlSerializer, RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
@@ -101,7 +102,7 @@ def run(directory: Path):
         repository=RowsRepository[dict[str, Any]](
             model=dict, base_directory=directory, serializers_by_extension={".csv": legacy_csv},
         ),
-        converter=converter, decode_current=decode, encode_current=encode,
+        converter=converter, codec=RowsFunctionCodec(decode_current=decode, encode_current=encode),
         read_version=lambda metadata: int(metadata.get("version", 0)),
     )
     current = VersionedRowsRepository(
@@ -111,7 +112,7 @@ def run(directory: Path):
                 ".csv": current_csv, ".jsonl": JsonlSerializer.for_dict(document_models=('Reading',)),
             },
         ),
-        converter=converter, decode_current=decode, encode_current=encode,
+        converter=converter, codec=RowsFunctionCodec(decode_current=decode, encode_current=encode),
         read_version=lambda metadata: int(metadata.get("version", 0)),
     )
 

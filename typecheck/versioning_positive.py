@@ -10,6 +10,7 @@ from examples.number_count_csv import (
 )
 
 from DataManager import (
+    FunctionCodec, RowsFunctionCodec, ObjectModelCodec, RowsModelCodec,
     FileService, ObjectRepository, RowsDocument, RowsRepository, VersionConverter,
     RowsDocumentRepository, RowsFileService, VersionedObjectRepository, VersionedRowsRepository,
 )
@@ -31,7 +32,7 @@ def verify_types(directory: Path):
     repository = VersionedObjectRepository(
         repository=ObjectRepository(model=dict, base_directory=directory, template_directory=directory / "templates"),
         converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
-        decode_current=decode_current, encode_current=encode_current,
+        codec=FunctionCodec(decode_current=decode_current, encode_current=encode_current),
         templates_by_version={1: {".yaml": "v1.yaml"}, 0: {".yaml": "v0.yaml"}},
     )
     file = FileService(repository=repository, path="settings.yaml")
@@ -53,7 +54,7 @@ def verify_rows_types(directory: Path):
     repository = VersionedRowsRepository(
         repository=RowsRepository(model=dict, base_directory=directory),
         converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
-        decode_current=decode_rows, encode_current=encode_rows,
+        codec=RowsFunctionCodec(decode_current=decode_rows, encode_current=encode_rows),
     )
     assert_type(repository.load("readings.jsonl"), list[Settings])
     file = FileService(repository=RowsDocumentRepository[dict[str, Any], Settings](repository=repository, metadata_model=dict), path="readings.jsonl")
@@ -87,7 +88,7 @@ def verify_registered_rows_types(directory: Path):
         repository=RowsRepository(model=dict, base_directory=directory),
         converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
         metadata_model=AnalysisMetadata, model_tags=model_tags,
-        metadata_version_fields={0: None},
+        version_fields={0: None},
     )
     assert_type(repository.load("current.jsonl"), list[Settings | Note])
     rows_file = RowsFileService(repository=repository, path="current.jsonl")
@@ -99,6 +100,32 @@ def verify_registered_rows_types(directory: Path):
     file.save(RowsDocument(
         metadata=AnalysisMetadata(version=1), rows=[Settings(threshold=1), Note(message="checked")],
     ))
+
+
+def verify_codec_types(directory: Path):
+    """ 同じcodec接続方法でObjectと混在Rowsの型が決まることを確認する。
+    """
+    converter = VersionConverter(current_version=1, upcasts={}, downcasts={})
+    objects = VersionedObjectRepository(
+        repository=ObjectRepository(model=dict, base_directory=directory), converter=converter,
+        codec=ObjectModelCodec(model=Settings, version_field="version", current_version=1),
+        version_fields={0: "config"},
+    )
+    assert_type(objects.load("settings.json"), Settings)
+    assert_type(objects.for_version(0).load("old.json"), Settings)
+    tags: dict[type[Settings | Note], str] = {Settings: "settings", Note: "note"}
+    rows = VersionedRowsRepository(
+        repository=RowsRepository(model=dict, base_directory=directory), converter=converter,
+        codec=RowsModelCodec(
+            metadata_model=AnalysisMetadata, model_tags=tags,
+            tag_field="type", version_field="version", current_version=1,
+        ),
+        version_fields={0: "config"},
+    )
+    assert_type(rows.load("rows.jsonl"), list[Settings | Note])
+    assert_type(rows.load_document("rows.jsonl"), RowsDocument[AnalysisMetadata, Settings | Note])
+    file = FileService(repository=RowsDocumentRepository(repository=rows, metadata_model=AnalysisMetadata), path="rows.jsonl")
+    assert_type(file.load(), RowsDocument[AnalysisMetadata, Settings | Note])
 
 
 def verify_number_count_types(directory: Path):

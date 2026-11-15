@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from DataManager.file_io import CommitGuard
-from DataManager import ObjectRepository, VersionConverter, VersionedObjectRepository
+from DataManager import FunctionCodec, ObjectRepository, VersionConverter, VersionedObjectRepository
 from Domain.models import Settings
 from DataManager.repositories import default_object_serializers
 from DataManager.serializers.yaml import YamlDumpOptions, YamlSerializer
@@ -129,8 +129,7 @@ def create_settings_repository(
             upcasts={0: upcast_v0_to_v1, 1: upcast_v1_to_v2, 2: upcast_v2_to_v3, 3: upcast_v3_to_v4},
             downcasts={4: downcast_v4_to_v3, 3: downcast_v3_to_v2},
         ),
-        decode_current=decode_settings,
-        encode_current=encode_settings,
+        codec=FunctionCodec(decode_current=decode_settings, encode_current=encode_settings),
         templates_by_version=templates_by_version,
     )
 

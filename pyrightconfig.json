@@ -40,6 +40,8 @@
     "DataManager/documents.py",
     "typecheck/documents_positive.py",
     "DataManager/storage.py",
-    "DataManager/frames.py"
+    "DataManager/frames.py",
+    "DataManager/object_models.py",
+    "DataManager/version_codecs.py"
   ]
 }

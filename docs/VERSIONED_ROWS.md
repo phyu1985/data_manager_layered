@@ -12,7 +12,7 @@ repository = VersionedRowsRepository.for_models(
     converter=converter,
     metadata_model=CaptureMetadata,
     model_tags={Reading: "reading"},
-    metadata_version_fields={0: "ver"},
+    version_fields={0: "ver"},
 )
 ```
 
@@ -21,8 +21,8 @@ repository = VersionedRowsRepository.for_models(
 `for_models`は登録表から現在モデルとの変換を構成し、JSONLのmodelsも自動で設定します。
 元のRepositoryやSerializerを変更せず、保存先・ロック・commit_guardを保持した独立コピーを使います。
 
-独自のRowsDocumentへの組み立てが必要な既存コードは、通常のコンストラクターで
-`decode_current / encode_current`を指定する方式をそのまま利用できます。
+独自のRowsDocumentへの組み立てはRowsFunctionCodecへ関数を渡し、Repositoryのcodecへ指定します。
+旧コンストラクターの関数指定も互換用に残っています。[共通構成とcodec](VERSIONED_CODECS.md)を参照してください。
 
 ## メタと版番号
 
@@ -58,7 +58,7 @@ CSV・BlockRowsの文字列の版番号も標準の読み込みで扱えます�
 V1以降で版項目を省略する特殊形式は、read_versionの明示指定が必要です。
 
 BlockRowsのmetadata.fieldsには**旧ファイルへ保存するキー**を指定します。
-`metadata_version_fields={0: "ver"}`ならverを宣言し、`{0: None}`なら版キーを宣言しません。
+`version_fields={0: "ver"}`ならverを宣言し、`{0: None}`なら版キーを宣言しません。
 保存対象が宣言と違う場合は、不足・余剰キーを示して止めます。余分な項目は黙って捨てません。
 
 ## 複数モデル
@@ -71,7 +71,7 @@ model_tags: dict[type[Reading | Note], str] = {
 repository = VersionedRowsRepository.for_models(
     repository=raw_repository, converter=converter,
     metadata_model=CaptureMetadata, model_tags=model_tags,
-    metadata_version_fields={0: "ver"},
+    version_fields={0: "ver"},
 )
 ```
 
@@ -88,7 +88,7 @@ downcastでは逆に、typeを旧形式のkindなどへ戻したり、旧形式�
 値の形からモデルを推測する処理はありません。
 
 現在モデルとの対応付けはfor_modelsが行うため、castは全版でdict同士の変換に集中できます。
-castへ渡す現在版のdictはモデルのフィールド名（by_alias=False）で統一します。別の組み立てが必要なら従来のdecode_current / encode_currentを使います。
+castへ渡す現在版のdictはモデルのフィールド名（by_alias=False）で統一します。別の組み立てが必要ならRowsFunctionCodecへ既存のdecode_current / encode_currentを接続します。
 明示的なunion型の対応表を渡すと、Pylanceもload_documentの返り値を
 `RowsDocument[CaptureMetadata, Reading | Note]`として推論できます。
 

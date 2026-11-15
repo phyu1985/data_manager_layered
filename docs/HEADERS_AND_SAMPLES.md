@@ -112,17 +112,17 @@ repository.save_document("export.blocks", document)
 JsonlSerializer.for_dict(document_models=("Reading",))
 ```
 
-VersionedRowsRepositoryの生Repositoryは`model=dict`です。現在モデルで読むと、upcast前に旧キーが除外・拒否されるためです。任意の`decode_current`関数から復元先クラスを安全に推測できないので、dict文書の論理名をSerializerへ明示します。通常のモデルRepositoryでは従来どおりモデル型から自動で記録されます。
+VersionedRowsRepositoryの生Repositoryは`model=dict`です。現在モデルで読むと、upcast前に旧キーが除外・拒否されるためです。for_modelsまたはRowsModelCodecを使う場合、codecの固定名をJSONLへ自動で接続します。独自関数にはRowsFunctionCodecのmodel_namesを指定でき、Serializerのdocument_modelsを使う従来の構成も維持できます。通常のモデルRepositoryでは従来どおりモデル型から自動で記録されます。
 
 ```json
 {"__meta__":{"schema_version":2,"mode":"dict","models":["Reading"]},"metadata":{"instrument":"A001","version":1}}
 ```
 
-`document_models`はクラスを動的importするための名前ではなく、異なる種類のファイルを誤読しないための固定識別名です。長期保存ではPythonクラス名の変更に合わせて変えない名前を選べます。複数種類なら複数の名前を指定できますが、行ごとの型判定は既存のdecode_current側で明示します。空の行一覧でも同じ名前を記録します。
+`document_models`はクラスを動的importするための名前ではなく、異なる種類のファイルを誤読しないための固定識別名です。長期保存ではPythonクラス名の変更に合わせて変えない名前を選べます。複数種類なら複数の名前を指定できますが、行ごとの型判定はcodecのdecode側で明示します。空の行一覧でも同じ名前を記録します。
 
 利用者の`metadata`は本文と一緒にupcast/downcastされます。一方、`__meta__`はJSONLの形式照合用で、業務cast対象ではありません。`schema_version`も業務データのversionとは別です。
 
-既存の`models: []`のdictファイルと、名前を指定したファイルは厳密照合で区別します。既存ファイルは名前未指定の旧構成で一度読み、名前付きの新構成で**別名へ保存**して移行できます。今回のサンプルは入力用CSVからこの名前付き構成へ保存します。名前設定を変えただけで既存JSONLを読めると想定しないでください。
+for_models / RowsModelCodecの接続時に元の構成がmodels=[]を許可していた場合、その旧入力も読み込めます。新規出力には登録した固定名を書きます。異なる非空の固定名は引き続き拒否し、既に固定名を設定済みのSerializerとは一致を要求します。
 
 
 CSV設定の全項目・条件とa〜gの例は[CSV設定ガイド](CSV_OPTIONS.md)を参照してください。

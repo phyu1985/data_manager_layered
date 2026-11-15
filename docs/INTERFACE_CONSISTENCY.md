@@ -45,9 +45,10 @@ for_modelsで構成した場合、省略時は現在メタモデルの既定値�
 必須メタを補えない場合は保存前に失敗します。既存ファイルのメタを自動で引き継ぎません。
 メタを残す必要がある場合はload_document / save_documentを使ってください。
 
-独自のdecode_current / encode_currentを接続する場合も、現在の文書はRowsDocumentです。
-メタ省略時の既定値やdictメタの正規化が必要なら、コンストラクターへmetadata_modelを指定します。
-for_modelsはこの指定も自動で行います。独自codecをメタ検証のため空の行一覧で呼ぶことはありません。
+独自の変換関数はRowsFunctionCodecへ接続し、現在文書をRowsDocumentで受け渡します。
+メタ省略時の既定値やdictメタの正規化には、codecへmetadata_modelを指定します。
+for_modelsはcodecも自動で構成します。独自codecをメタ検証のため空の行一覧で呼ぶことはありません。
+Objectとの共通構成は[版付きRepositoryとcodec](VERSIONED_CODECS.md)を参照してください。
 
 版付きのmetadata_by_alias=Trueは受け付けません。castの内部はフィールド名で統一し、旧版のメタ名はcastで変更します。
 通常のRowsRepositoryでは引き続きmetadata_by_aliasを使えます。RowsDocumentRepositoryもこの方針へ委譲します。
@@ -62,7 +63,7 @@ Object・Rowsとも、モデル検証の失敗はSerializationErrorで通知し�
 ファイルが見つからない、ロック取得失敗などのI/O例外は従来どおりです。
 
 現在モデル一つの版互換は`VersionedObjectRepository.for_model(repository=raw, converter=converter, model=Settings)`で構成できます。
-維持項目を含む独自文書には、既存のdecode_current / encode_current方式を使います。
+維持項目を含む独自文書には、FunctionCodecへ既存のdecode_current / encode_currentを渡します。
 
 ## 形式専用設定
 

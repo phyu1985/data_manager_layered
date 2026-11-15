@@ -20,6 +20,9 @@ from DataManager.services import (
     FileService, FileReader, FileWriter,
     ObjectFileService, RowsFileService, WaveformFileService,
 )
+from DataManager.object_models import ObjectModelCodec
+from DataManager.rows_models import RowsModelCodec
+from DataManager.version_codecs import FunctionCodec, RowsFunctionCodec, VersionCodec, RowsCodec
 from DataManager.versioning import (
     VersionConverter, VersionedObjectRepository, VersionedRowsRepository,
     VersionedObjectService, VersionedRowsService,
@@ -34,6 +37,7 @@ from DataManager.waveform import (
 __all__ = [
     "FileService", "FileReader", "FileWriter", "RowsDocumentRepository",
     "VersionedObjectRepository", "VersionedRowsRepository",
+    "VersionCodec", "RowsCodec", "ObjectModelCodec", "RowsModelCodec", "FunctionCodec", "RowsFunctionCodec",
     "ConfigurationError", "SerializationError", "ObjectRepository", "RowsRepository", "RowsDocument",
     "CsvOptions", "CsvSerializer", "NumberCountCsvSerializer", "TwoTableCsvSerializer", "KvOptions", "KvSerializer", "BlockRow", "BlockRowsOptions", "BlockRowsSerializer", "AttributeBlockSerializer",
     "JsonDumpOptions", "JsonSerializer", "JSONLDumpOptions", "JSONLLoadOptions", "JsonlSerializer",

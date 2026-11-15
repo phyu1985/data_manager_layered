@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from DataManager import (
-    ConfigurationError, FileService, JSONLDumpOptions, JSONLLoadOptions, JsonlSerializer,
+    ConfigurationError, RowsFunctionCodec, FileService, JSONLDumpOptions, JSONLLoadOptions, JsonlSerializer,
     JsonSerializer, KvSerializer, ObjectRepository, RowsDocument, RowsDocumentRepository,
     RowsFileService, RowsRepository, SerializationError, VersionConverter,
     VersionedObjectRepository, VersionedRowsRepository, YamlRowsDumpOptions,
@@ -88,7 +88,7 @@ def sample_custom_codec(directory: Path):
     repository = VersionedRowsRepository(
         repository=RowsRepository(model=dict, base_directory=directory),
         converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
-        decode_current=decode, encode_current=encode, metadata_model=CountMetadata,
+        codec=RowsFunctionCodec(decode_current=decode, encode_current=encode, metadata_model=CountMetadata),
     )
     file = RowsFileService(repository=repository, path="custom_document.jsonl")
     document = RowsDocument(metadata=CountMetadata(version=1, count=1), rows=[Reading(value=9)])

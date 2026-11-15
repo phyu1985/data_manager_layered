@@ -65,7 +65,7 @@ def create_repository(directory: Path) -> VersionedRowsRepository[Config, Readin
     return VersionedRowsRepository.for_models(
         repository=raw, converter=converter,
         metadata_model=Config, model_tags={Reading: "reading"},
-        metadata_version_fields={0: "config", 1: "version"},
+        version_fields={0: "config", 1: "version"},
     )
 
 

@@ -45,7 +45,7 @@ VersionConverter(
 両方のcastで`document["version"]`を参照します。旧ファイルにconfigと書かれていても変えません。
 
 ```python
-metadata_version_fields={0: "config", 1: "version"}
+version_fields={0: "config", 1: "version"}
 ```
 
 これは**ファイルのmetadataに書かれる版キー**の対応です。
@@ -80,10 +80,9 @@ flowchart TD
 このサンプルでは`VersionedRowsRepository.for_models()`を使います。
 利用側でdecode_current・encode_currentを実装する必要はありません。
 
-内部では、モデル登録からcodecを作り、既存の__init__へ
-`decode_current=codec.decode`、`encode_current=codec.encode`として接続します。
-現在の__init__にcodecという引数があるわけではありません。
-独自の組み立てが必要な場合だけ、従来のcallback方式を使えます。
+内部ではモデル登録からcodecを作り、Objectと同じく`codec=codec`で接続します。
+独自の組み立てにはRowsFunctionCodecを使えます。旧コンストラクターの関数指定は互換用です。
+[共通構成とcodec](VERSIONED_CODECS.md)に両方の接続方法をまとめています。
 
 `Config`はメタのモデル、`Reading`は行モデルです。
 したがってJSONLの`__meta__.models`に入る登録名はreadingで、Configではありません。

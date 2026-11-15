@@ -21,6 +21,9 @@ data_manager_layered/
 └── reference/            # 元プロジェクトと以前の説明・図・実行例の保管
 ```
 
+ObjectとRowsの共通構成は[版付きRepositoryとcodec](docs/VERSIONED_CODECS.md)を参照してください。
+実行例: `python -m examples.versioned_codecs outputs/versioned-codecs`。
+
 Repository・ServiceのAPI変更と設定の適用範囲は、[整合性と移行](docs/INTERFACE_CONSISTENCY.md)を参照してください。
 実行例: `python -m examples.repository_interfaces outputs/repository-interfaces`。
 

@@ -70,6 +70,8 @@ document_file.save_as("measurements-copy.jsonl", document)
 
 メタの復元型を構成時に決めるため、利用側で毎回load_documentへ呼び分けたり、metadata_modelを指定し直したりする必要がありません。RowsDocumentRepositoryは既存のload_document/save_documentへ委譲する小さなアダプターです。Repositoryを直接使うload_document / save_documentも通常・版付きで同じ呼び方です。版付きRowsのload / saveは行一覧を扱います。[移行方法](INTERFACE_CONSISTENCY.md)を参照してください。
 
+版付きObjectとRowsの組立方法も、repository / converter / codecへ揃えています。[共通構成](VERSIONED_CODECS.md)を参照してください。
+
 ## 版変換も同じ窓口
 
 ```python

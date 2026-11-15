@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from DataManager import FileService, ObjectRepository, VersionConverter, VersionedObjectRepository
+from DataManager import FunctionCodec, FileService, ObjectRepository, VersionConverter, VersionedObjectRepository
 from DataManager.serializers.yaml import YamlDumpOptions, YamlSerializer
 from DataManager.settings_versions import (
     SettingsDocument, decode_settings, encode_settings,
@@ -37,7 +37,7 @@ def run(directory: Path):
             upcasts={0: upcast_v0_to_v1, 1: upcast_v1_to_v2, 2: upcast_v2_to_v3, 3: upcast_v3_to_v4},
             downcasts={4: downcast_v4_to_v3, 3: downcast_v3_to_v2},
         ),
-        decode_current=decode_settings, encode_current=encode_settings,
+        codec=FunctionCodec(decode_current=decode_settings, encode_current=encode_settings),
         templates_by_version={4: {".yaml": "v4.yaml"}, 2: {".yaml": "v2.yaml"}},
     )
     raw.save("source_v2.yaml", {"version": 2, "threashold": 10, "operator_note": "keep"})

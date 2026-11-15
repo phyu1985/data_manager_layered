@@ -45,7 +45,7 @@ templates_by_versionは「出力版→拡張子→テンプレート名」です
 
 ```mermaid
 flowchart TD
-    A[現在モデル] --> B[encode_current]
+    A[現在モデル] --> B[codec.encode]
     B --> C[指定版へ変換]
     C --> D[出力版・拡張子でテンプレートを選択]
     D --> E[テンプレート読取・ロック解放]
@@ -69,12 +69,12 @@ existing_textは「今回の保存先の内容」、template_textは「テンプ
 
 ```text
 読取 → {version, metadata, rows} → upcastの連鎖 → 現在モデル
-現在モデル → encode_current → {version, metadata, rows} → downcast → 保存
+現在モデル → codec.encode → {version, metadata, rows} → downcast → 保存
 ```
 
-キャストはmetaと本文を一緒に受け取ります。metaのキー変更・補完・廃止、metaの値に応じた本文の変換もその関数で記述します。途中のcastで参照する版は文書直下のversionです。入出力の境界で、その版をメタへ記録します。既定はmetadata.versionで、metadata_version_fieldsにより旧版のverや版項目なしの形式へ合わせられます。JSONLの内部schema_versionとは別の番号です。
+キャストはmetaと本文を一緒に受け取ります。metaのキー変更・補完・廃止、metaの値に応じた本文の変換もその関数で記述します。途中のcastで参照する版は文書直下のversionです。入出力の境界で、その版をメタへ記録します。既定はmetadata.versionで、version_fieldsにより旧版のverや版項目なしの形式へ合わせられます。JSONLの内部schema_versionとは別の番号です。
 
-FileServiceには通常と同じload/save/save_asを提供します。従来のcallback方式では返却型はdecode_currentの返却型で決まります。現在モデルを登録するfor_models方式ではRowsDocument[Meta, Row]の変換を共通処理が構成します。CSVの整数文字列の版は標準で解釈します。別表現の版だけread_versionで指定します。出力版の選択はrepository.for_version(n)です。
+文書はRowsDocumentRepositoryで包み、FileServiceへ通常と同じload/save/save_asを提供します。独自codecでも現在の文書型を明示します。現在モデルを登録するfor_models方式ではRowsDocument[Meta, Row]の変換を共通処理が構成します。CSVの整数文字列の版は標準で解釈します。別表現の版だけread_versionで指定します。出力版の選択はrepository.for_version(n)です。
 
 Rowsの文書テンプレート機能は設けていません。CSVの列定義はCsvOptions、境界はCsvKeyValueHeaderOptions / CsvHeaderOptions、JSONLのmeta生成はJsonlSerializerが担当します。ブロック形式の列ヘッダーはファイルmetaとは別物であり、版番号の保存位置が定義されていない形式にmeta行を勝手に追加しません。
 

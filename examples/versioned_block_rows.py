@@ -71,7 +71,7 @@ def sample_single_model(directory: Path):
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_reading}, downcasts={1: downcast_reading}),
         metadata_model=CaptureMetadata, model_tags={Reading: "reading"},
-        metadata_version_fields={0: "ver"},
+        version_fields={0: "ver"},
     )
     source = directory / "source.blocks"
     source.write_text("ver: 0\ndevice: A001\n#time\n#reading\n#\n0\n1.2\n#\n", encoding="utf-8")
@@ -103,7 +103,7 @@ def sample_unversioned_block(directory: Path):
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_reading}, downcasts={1: downcast_reading}),
         metadata_model=CaptureMetadata, model_tags={Reading: "reading"},
-        metadata_version_fields={0: None},
+        version_fields={0: None},
     )
     document = RowsDocument(CaptureMetadata(version=1, instrument="A001"), [Reading(time=0, value=1.2)])
     repository.for_version(0).save_document("unversioned.blocks", document)
@@ -154,7 +154,7 @@ def sample_mixed_models(directory: Path):
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_mixed}, downcasts={1: downcast_mixed}),
-        metadata_model=CaptureMetadata, model_tags=model_tags, metadata_version_fields={0: "ver"},
+        metadata_model=CaptureMetadata, model_tags=model_tags, version_fields={0: "ver"},
     )
     raw.save_document("mixed_source.blocks", RowsDocument(
         metadata={"ver": 0, "device": "A001"},

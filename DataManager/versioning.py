@@ -15,6 +15,8 @@ from DataManager.repositories import RowsRepository
 from DataManager.documents import MetadataValue, RowsDocument
 from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
 from DataManager.rows_models import RowModel, RowsModelCodec
+from DataManager.object_models import ObjectModelCodec
+from DataManager.version_codecs import FunctionCodec, RowsCodec, RowsFunctionCodec, VersionCodec
 
 DocumentValue = TypeVar("DocumentValue")
 ObjectModel = TypeVar("ObjectModel", bound=BaseModel)
@@ -137,28 +139,153 @@ class VersionConverter:
         return converted_value
 
 
-class VersionedObjectRepository(Generic[DocumentValue]):
-    """ 辞書Repositoryへ版変換を重ね、アプリ側の型付きデータを読み書きする。
+class _VersionFields:
+    """ ファイル上の版キーを判別・記録する。Object直下とRowsのメタで同じ規則を使う。
+    """
 
-    現在版とモデルの対応はdecode_current / encode_currentへ委譲する。
-    維持項目は文書と一緒に受け渡す。templates_by_versionは版→拡張子→相対名。
-    テンプレートの値で出力項目を増やさず、存続キーの書式だけを使う。
+    def __init__(
+        self, converter: VersionConverter, fields: Mapping[int, str | None] | None,
+        read_version: Callable[[DictionaryValue], int] | None,
+    ):
+        self._converter = converter
+        self._read_version = read_version
+        self._fields: dict[int, str | None] = {
+            version: converter.version_field for version in range(converter.current_version + 1)
+        }
+
+        # 版ごとのキー名だけを確定する。通常項目の改名・廃止はcastへ任せる。
+        for version, field in (fields or {}).items():
+            if type(version) is not int or not 0 <= version <= converter.current_version:
+                raise ConfigurationError("版キーの対応表は0以上現在版以下の版を指定してください")
+            if field is None and version != 0 and read_version is None:
+                raise ConfigurationError("V1以降で版キーを省く場合はread_versionを指定してください")
+            if field is not None and not field.strip():
+                raise ConfigurationError("版キーは非空文字列かNoneを指定してください")
+            self._fields[version] = field
+        self._keys = {field for field in self._fields.values() if field is not None}
+        self._keys.add(converter.version_field)
+
+    @property
+    def configuration(self) -> dict[int, str | None]:
+        """ 出力版を切り替える構成へ渡すため、対応表の独立コピーを返す。
+        """
+        return dict(self._fields)
+
+    def read(self, value: DictionaryValue) -> int:
+        """ 明示した読取関数か版キーから版を確定し、未来版・矛盾を拒否する。
+        """
+        if self._read_version is not None:
+            version = self._read_version(value)
+            return self._converter.read_version({self._converter.version_field: version})
+
+        # 版キーの欠損だけをV0とする。複数の候補がある場合は推測しない。
+        present = self._keys & value.keys()
+        if not present:
+            return 0
+        if len(present) != 1:
+            raise SerializationError("複数の版キーがあります")
+        field = next(iter(present))
+        raw = value[field]
+        version = int(raw) if isinstance(raw, str) and raw.isdecimal() else raw
+        version = self._converter.read_version({self._converter.version_field: version})
+        if self._fields[version] != field:
+            raise SerializationError(f"V{version}の版キーが対応表と一致しません")
+        return version
+
+    def _replace(self, value: DictionaryValue, version: int, field: str | None) -> DictionaryValue:
+        """ 管理対象のキーだけを除き、指定先へ版を記録する。
+        """
+        result = {key: item for key, item in value.items() if key not in self._keys}
+        if field is not None:
+            result[field] = version
+        return result
+
+    def stamp(self, value: DictionaryValue, version: int) -> DictionaryValue:
+        """ 保存版に対応するファイル上のキーへ版を記録する。
+        """
+        return self._replace(value, version, self._fields[version])
+
+    def canonical(self, value: DictionaryValue, version: int) -> DictionaryValue:
+        """ Objectの現在値を、converterが扱う内部の版キーへ揃える。
+        """
+        return self._replace(value, version, self._converter.version_field)
+
+
+def _select_version_fields(
+    fields: Mapping[int, str | None] | None, legacy_fields: Mapping[int, str | None] | None,
+) -> Mapping[int, str | None] | None:
+    """ Rowsの旧引数は互換入口だけで受け付け、内部では一つの指定へ揃える。
+    """
+    if fields is not None and legacy_fields is not None:
+        raise ConfigurationError("version_fieldsとmetadata_version_fieldsは片方だけ指定してください")
+    return fields if fields is not None else legacy_fields
+
+
+def _output_version(target: int | None, configured: int | None, converter: VersionConverter) -> int:
+    """ 呼出時の指定、構成時の指定、現在版の順で保存版を選ぶ。
+    """
+    selected = target if target is not None else configured
+    version = converter.current_version if selected is None else selected
+    return converter.read_version({converter.version_field: version})
+
+
+def _decode_value(codec: VersionCodec[DocumentValue], value: DictionaryValue) -> DocumentValue:
+    """ 現在版のcodecを呼び、利用側へ返すモデル検証例外を統一する。
+    """
+    try:
+        return codec.decode(value)
+    except ValidationError as error:
+        raise SerializationError("現在版のモデル検証に失敗しました") from error
+
+
+def _encode_value(
+    codec: VersionCodec[DocumentValue], value: DocumentValue, converter: VersionConverter,
+) -> DictionaryValue:
+    """ codecの出力を確認し、現在版を出発点とするcastへ渡せる辞書を返す。
+    """
+    try:
+        current = _require_dict(codec.encode(value))
+    except ValidationError as error:
+        raise SerializationError("保存するモデルの検証に失敗しました") from error
+    if converter.read_version(current) != converter.current_version:
+        raise SerializationError("codec.encodeは現在版の版番号を含めてください")
+    return current
+
+
+class VersionedObjectRepository(Generic[DocumentValue]):
+    """ Objectの読書きへ、版の判別・cast・現在値のcodecを組み合わせる。
+
+    repositoryはファイル操作、converterは隣接版変換、codecは現在モデルの変換を担当する。
+    version_fieldsはファイル直下の版キー。テンプレートは出力版と拡張子で選ぶ。
     """
 
     def __init__(
         self, *, repository: ObjectRepository[DictionaryValue], converter: VersionConverter,
-        decode_current: Callable[[DictionaryValue], DocumentValue],
-        encode_current: Callable[[DocumentValue], DictionaryValue],
-        target_version: int | None = None,
+        codec: VersionCodec[DocumentValue] | None = None, target_version: int | None = None,
+        read_version: Callable[[DictionaryValue], int] | None = None,
+        version_fields: Mapping[int, str | None] | None = None,
         templates_by_version: Mapping[int, Mapping[str, str | Path]] | None = None,
+        # 旧呼出しの互換引数。新規構成はcodecを指定する。
+        decode_current: Callable[[DictionaryValue], DocumentValue] | None = None,
+        encode_current: Callable[[DocumentValue], DictionaryValue] | None = None,
     ):
+        # 旧関数指定をcodecへ接続し、この後の処理を一つの経路へ揃える。
+        if codec is not None:
+            if decode_current is not None or encode_current is not None:
+                raise ConfigurationError("codecとdecode_current / encode_currentは併用できません")
+        else:
+            if decode_current is None or encode_current is None:
+                raise ConfigurationError("codecかdecode_current / encode_currentの組を指定してください")
+            codec = FunctionCodec(decode_current=decode_current, encode_current=encode_current)
+
         self._repository = repository
         self._converter = converter
-        self._decode_current = decode_current
-        self._encode_current = encode_current
+        self._codec = codec
         self._target_version = _configured_target(target_version, converter.current_version)
+        self._read_version = read_version
+        self._version_fields = _VersionFields(converter, version_fields, read_version)
 
-        # 出力版ごとの雛形を拡張子で引ける形に揃え、外部の対応表から独立させる。
+        # 出力版ごとの雛形を、拡張子で選べる独立した対応表へ揃える。
         self._templates_by_version: dict[int, dict[str, str | Path]] = {}
         for version, templates in (templates_by_version or {}).items():
             if type(version) is not int or not 0 <= version <= converter.current_version:
@@ -176,133 +303,113 @@ class VersionedObjectRepository(Generic[DocumentValue]):
     def for_model(
         cls, *, repository: ObjectRepository[DictionaryValue], converter: VersionConverter,
         model: type[ObjectModel], target_version: int | None = None,
+        read_version: Callable[[DictionaryValue], int] | None = None,
+        version_fields: Mapping[int, str | None] | None = None,
         templates_by_version: Mapping[int, Mapping[str, str | Path]] | None = None,
     ) -> VersionedObjectRepository[ObjectModel]:
-        """ 現在モデル一つの入出力を構成する。維持項目を別に持つ文書は通常の構成を使う。
+        """ 現在モデル一つのcodecを構成し、標準のRepository接続へ渡す。
         """
-        binding = ModelBinding(model)
-
-        def decode(value: DictionaryValue) -> ObjectModel:
-            """ 現在版の辞書から業務モデルを復元する。
-            """
-            # 版を業務フィールドに持たないモデルにも、保存用の版キーを渡さない。
-            data = dict(value)
-            if converter.version_field not in model.model_fields:
-                data.pop(converter.version_field, None)
-            return binding.restore_value(data)
-
-        def encode(value: ObjectModel) -> DictionaryValue:
-            """ モデルをフィールド名の辞書へ戻し、現在版を記録する。
-            """
-            return {**binding.to_dict(value, by_alias=False), converter.version_field: converter.current_version}
-
+        codec = ObjectModelCodec(
+            model=model, version_field=converter.version_field, current_version=converter.current_version,
+        )
         return VersionedObjectRepository(
-            repository=repository, converter=converter, decode_current=decode, encode_current=encode,
-            target_version=target_version, templates_by_version=templates_by_version,
+            repository=repository, converter=converter, codec=codec, target_version=target_version,
+            read_version=read_version, version_fields=version_fields, templates_by_version=templates_by_version,
         )
 
-    def for_version(self, target_version: int | None) -> "VersionedObjectRepository[DocumentValue]":
-        """ 通常保存先の設定を変更せず、指定版への出力用Repositoryを構成する。
+    def for_version(self, target_version: int | None) -> VersionedObjectRepository[DocumentValue]:
+        """ codecや読取規則を保ち、保存版だけを変えた独立した構成を返す。
         """
         return VersionedObjectRepository(
-            repository=self._repository, converter=self._converter,
-            decode_current=self._decode_current, encode_current=self._encode_current,
-            target_version=target_version, templates_by_version=self._templates_by_version,
+            repository=self._repository, converter=self._converter, codec=self._codec,
+            target_version=target_version, read_version=self._read_version,
+            version_fields=self._version_fields.configuration, templates_by_version=self._templates_by_version,
         )
 
     def load(self, path: str | Path) -> DocumentValue:
-        """ 生の項目をモデル検証で除外する前に、版変換を適用する。
+        """ 生の項目を辞書で読み、現在版へcastしてからcodecで復元する。
         """
-        # 旧キーを失わず読み取り、版変換を済ませてから現在モデルを作る。
-        source_value = self._repository.load(path)
-        current_value = self._converter.to_current(source_value)
+        # ファイル直下から版を判別し、cast用の内部キーにも記録する。
+        source = self._repository.load(path)
+        source[self._converter.version_field] = self._version_fields.read(source)
 
-        # ここから先は現在版の構造だけを扱う。過去のキーをモデル側へ持ち込まない。
-        try:
-            return self._decode_current(current_value)
-        except ValidationError as error:
-            raise SerializationError("現在版のモデル検証に失敗しました") from error
+        # 旧キーを使うcastを終えてから、管理キーを現在の内部名へ揃える。
+        current = self._converter.to_current(source)
+        current = self._version_fields.canonical(current, self._converter.current_version)
+        return _decode_value(self._codec, current)
 
     def save(
         self, path: str | Path, value: DocumentValue, *,
         target_version: int | None = None, overwrite: bool = False,
     ):
-        """ 通常は現在版で保存し、指定があれば旧版へ変換して別途出力する。
+        """ 現在値をcodecで辞書化し、保存版へcastして出力する。
         """
-        # 出力版を決める。呼出時の指定、構成時の指定、現在版の順で選ぶ。
-        output_version = target_version if target_version is not None else self._target_version
-        if output_version is None:
-            output_version = self._converter.current_version
+        # 保存版を選び、codecが返した現在版の辞書を確認する。
+        version = _output_version(target_version, self._target_version, self._converter)
+        current = _encode_value(self._codec, value, self._converter)
 
-        # 現在モデルを保存辞書へ戻す。出発点の版を確認して二重変換を防ぐ。
-        try:
-            current_value = self._encode_current(value)
-        except ValidationError as error:
-            raise SerializationError("保存するモデルの検証に失敗しました") from error
-        if self._converter.read_version(current_value) != self._converter.current_version:
-            raise SerializationError("encode_currentは現在版の版番号を含めてください")
+        # 項目を保存版へ変換し、ファイル上の版キーを最後に記録する。
+        output = self._converter.convert(current, target_version=version)
+        output = self._version_fields.stamp(output, version)
 
-        # 項目の補完・改名・廃止を終え、この版で保存する値を確定する。
-        output_value = self._converter.convert(current_value, target_version=output_version)
-
-        # 出力版と拡張子で選ぶため、旧版や別形式へ現在版の雛形を流用しない。
+        # 出力版と拡張子に合う雛形を選ぶ。別版の雛形は流用しない。
         extension = Path(path).suffix.lower()
         configured_extensions = {suffix for templates in self._templates_by_version.values() for suffix in templates}
-        template_name = self._templates_by_version.get(output_version, {}).get(extension)
-        if extension in configured_extensions and template_name is None:
-            raise ConfigurationError(f"V{output_version}の{extension}用テンプレートが未指定です")
+        template = self._templates_by_version.get(version, {}).get(extension)
+        if extension in configured_extensions and template is None:
+            raise ConfigurationError(f"V{version}の{extension}用テンプレートが未指定です")
 
-        # 変換済みの値と選択したテンプレートを、実際のファイル保存へ渡す。
+        # 保存項目はcast結果に限定し、既存文書からは書式だけを引き継ぐ。
         self._repository.save(
-            path, output_value, overwrite=overwrite, merge_existing=False,
-            preserve_existing_comments=True, template_name=template_name,
+            path, output, overwrite=overwrite, merge_existing=False,
+            preserve_existing_comments=True, template_name=template,
         )
 
 
 class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
-    """ メタと本文を辞書のまま隣接版変換し、最後に現在のモデルを構築する。
+    """ Rowsの読書きへ、版の判別・cast・現在文書のcodecを組み合わせる。
 
-    キャスト対象はversion・metadata・rowsを持つ文書。版ごとのモデルを要求しない。
-    metaの改名・補完・廃止もキャストへ渡す。cast内の版は文書直下を参照する。
-    metadata_version_fieldsは版ごとのメタ内の版キー。Noneは版を記載しない旧形式。
-    for_modelsは現在モデルの対応表から、復元・辞書化とJSONLの型名を一括構成する。
-    load/saveは行一覧、load_document/save_documentはメタ付き文書を扱う。
-    metadata_modelはメタ省略時の既定値と辞書入力の正規化に使い、for_modelsが自動で指定する。
+    Objectと同じ接続方法で、メタと本文を一つの文書として変換する。
+    version_fieldsの対象はメタ内の版キー。メタの型と既定値はcodecが管理する。
     """
 
     def __init__(
         self, *, repository: RowsRepository[DictionaryValue], converter: VersionConverter,
-        decode_current: Callable[[DictionaryValue], RowsDocument[MetadataValue, ModelValue]],
-        encode_current: Callable[[RowsDocument[MetadataValue, ModelValue]], DictionaryValue],
-        target_version: int | None = None,
+        codec: RowsCodec[MetadataValue, ModelValue] | None = None, target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
+        version_fields: Mapping[int, str | None] | None = None,
+        # 旧呼出しの互換引数。メタ型も新規構成ではcodecへ指定する。
+        decode_current: Callable[[DictionaryValue], RowsDocument[MetadataValue, ModelValue]] | None = None,
+        encode_current: Callable[[RowsDocument[MetadataValue, ModelValue]], DictionaryValue] | None = None,
         metadata_version_fields: Mapping[int, str | None] | None = None,
         metadata_model: type[MetadataValue] | None = None,
     ):
         if converter.version_field in {"metadata", "rows"}:
             raise ConfigurationError("版項目はmetadata / rows以外にしてください")
-        self._repository = repository
-        self._converter = converter
-        self._decode_current = decode_current
-        self._encode_current = encode_current
-        self._metadata_binding = ModelBinding(metadata_model) if metadata_model is not None else None
-        self._target_version = _configured_target(target_version, converter.current_version)
+        fields = _select_version_fields(version_fields, metadata_version_fields)
+        self._version_fields = _VersionFields(converter, fields, read_version)
 
-        # 版キーだけはRepositoryが管理する。通常メタの改名・廃止はcastへ任せる。
-        self._metadata_version_fields: dict[int, str | None] = {
-            version: converter.version_field for version in range(converter.current_version + 1)
-        }
-        for version, field in (metadata_version_fields or {}).items():
-            if type(version) is not int or not 0 <= version <= converter.current_version:
-                raise ConfigurationError("メタの版キーの対応表は0以上現在版以下の版を指定してください")
-            if field is None and version != 0 and read_version is None:
-                raise ConfigurationError("V1以降で版キーを省く場合はread_versionを指定してください")
-            if field is not None and not field.strip():
-                raise ConfigurationError("メタの版キーは非空文字列かNoneを指定してください")
-            self._metadata_version_fields[version] = field
-        self._version_keys = {field for field in self._metadata_version_fields.values() if field is not None}
-        self._version_keys.add(converter.version_field)
-        self._read_version = read_version or self._read_metadata_version
+        # 旧引数は互換用codecへまとめる。新しい構成ではメタ型もcodecへ一度だけ指定する。
+        if codec is not None:
+            if decode_current is not None or encode_current is not None or metadata_model is not None:
+                raise ConfigurationError("codecとdecode_current / encode_current / metadata_modelは併用できません")
+        else:
+            if decode_current is None or encode_current is None:
+                raise ConfigurationError("codecかdecode_current / encode_currentの組を指定してください")
+            codec = RowsFunctionCodec(
+                decode_current=decode_current, encode_current=encode_current, metadata_model=metadata_model,
+                metadata_defaults=self._version_fields.stamp({}, converter.current_version),
+            )
+
+        # codecに固定名があればJSONLも同じ表へ接続し、登録の二重管理を防ぐ。
+        model_names = codec.model_names
+        self._repository = repository
+        if model_names is not None:
+            self._repository = repository.with_jsonl_models(model_names)
+        self._converter = converter
+        self._codec = codec
+        self._target_version = _configured_target(target_version, converter.current_version)
+        self._read_version = read_version
 
     @classmethod
     def for_models(
@@ -310,71 +417,46 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         metadata_model: type[OtherMetadata], model_tags: Mapping[type[RowModel], str],
         tag_field: str = "type", target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
+        version_fields: Mapping[int, str | None] | None = None,
         metadata_version_fields: Mapping[int, str | None] | None = None,
     ) -> VersionedRowsRepository[OtherMetadata, RowModel]:
-        """ 現在モデルを一度登録し、型付き文書とJSONLのmodelsを同じ表から構成する。
+        """ 現在のメタ・行モデルのcodecを構成し、標準のRepository接続へ渡す。
         """
+        fields = _select_version_fields(version_fields, metadata_version_fields)
+        field = (fields or {}).get(converter.current_version, converter.version_field)
+        defaults = {field: converter.current_version} if field is not None else {}
         codec = RowsModelCodec(
             metadata_model=metadata_model, model_tags=model_tags, tag_field=tag_field,
             version_field=converter.version_field, current_version=converter.current_version,
+            metadata_defaults=defaults,
         )
-        # コピーへ接続するため、呼出元のSerializerやRepositoryの設定は変わらない。
-        configured = repository.with_jsonl_models(tuple(model_tags.values()))
         return VersionedRowsRepository(
-            repository=configured, converter=converter,
-            decode_current=codec.decode, encode_current=codec.encode,
-            target_version=target_version, read_version=read_version,
-            metadata_version_fields=metadata_version_fields, metadata_model=metadata_model,
+            repository=repository, converter=converter, codec=codec, target_version=target_version,
+            read_version=read_version, version_fields=fields,
         )
 
-    def _read_metadata_version(self, metadata: DictionaryValue) -> int:
-        """ 対応表にある版キーを読む。欠損だけをV0とし、矛盾したキーは拒否する。
-        """
-        present = self._version_keys & metadata.keys()
-        if not present:
-            return 0
-        if len(present) != 1:
-            raise SerializationError("メタに複数の版キーがあります")
-        field = next(iter(present))
-        raw = metadata[field]
-        version = int(raw) if isinstance(raw, str) and raw.isdecimal() else raw
-        version = self._converter.read_version({self._converter.version_field: version})
-        if self._metadata_version_fields[version] != field:
-            raise SerializationError(f"V{version}のメタの版キーが対応表と一致しません")
-        return version
-
-    def for_version(self, target_version: int | None) -> "VersionedRowsRepository[MetadataValue, ModelValue]":
-        """ メタ付き一覧も、保存版を構成して共通のFileServiceへ渡せるようにする。
+    def for_version(self, target_version: int | None) -> VersionedRowsRepository[MetadataValue, ModelValue]:
+        """ codecや読取規則を保ち、保存版だけを変えた独立した構成を返す。
         """
         return VersionedRowsRepository(
-            repository=self._repository, converter=self._converter,
-            decode_current=self._decode_current, encode_current=self._encode_current,
-            read_version=self._read_version, target_version=target_version,
-            metadata_version_fields=self._metadata_version_fields,
-            metadata_model=self._metadata_binding.model_classes[0] if self._metadata_binding is not None else None,
+            repository=self._repository, converter=self._converter, codec=self._codec,
+            target_version=target_version, read_version=self._read_version,
+            version_fields=self._version_fields.configuration,
         )
 
     def _document(self, value: DictionaryValue) -> RowsDocument[DictionaryValue, DictionaryValue]:
-        """ 文書構造を確認し、出力版に合う名前でメタの版を記録する。
+        """ cast結果からメタと行を取り出し、文書の版キーを揃える。
         """
-        # 変換結果からメタと行を取り出し、保存用の文書へ組み直す。
         metadata = dict(_require_dict(value.get("metadata")))
         raw_rows = value.get("rows")
         if not isinstance(raw_rows, list):
             raise SerializationError("rowsは辞書のリストが必要です")
         rows = [_require_dict(row) for row in cast(list[object], raw_rows)]
-
-        # 内部の版と、旧ファイルに書く版キーは別物。管理対象の版キーだけを置き換える。
         version = self._converter.read_version(value)
-        for field in self._version_keys:
-            metadata.pop(field, None)
-        output_field = self._metadata_version_fields[version]
-        if output_field is not None:
-            metadata[output_field] = version
-        return RowsDocument(metadata=metadata, rows=rows)
+        return RowsDocument(metadata=self._version_fields.stamp(metadata, version), rows=rows)
 
     def load(self, path: str | Path) -> list[ModelValue]:
-        """ 版変換を済ませた行一覧を返す。メタも必要ならload_documentを使う。
+        """ 現在版の行一覧を返す。メタも必要ならload_documentを使う。
         """
         return self.load_document(path).rows
 
@@ -391,56 +473,38 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
     def load_document(
         self, path: str | Path, *, metadata_model: type[OtherMetadata] | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[OtherMetadata, ModelValue]:
-        """ 旧キーがモデル検証で消える前に、メタと行をまとめてupcastする。
+        """ メタと行を一緒にupcastし、現在文書のcodecで復元する。
         """
-        # metaと本文を同時に読み、両方を一つのキャスト対象へまとめる。
+        # メタから版を判別し、cast対象の文書直下へ内部の版番号を置く。
         document = self._repository.load_document(path)
         payload = {
-            self._converter.version_field: self._read_version(document.metadata),
+            self._converter.version_field: self._version_fields.read(document.metadata),
             "metadata": document.metadata, "rows": document.rows,
         }
 
-        # 全キャストの完了後に版を揃え、meta・各行を現在モデルへ復元する。
+        # 文書全体のcastを終え、現在版のメタ名へ揃えてからモデルを生成する。
         current = self._converter.to_current(payload)
         normalized = self._document(current)
-        # ファイル上の型名はcodecが行モデルへ対応付ける。Repositoryは具体的な型を選ばない。
-        try:
-            document = self._decode_current({**current, "metadata": normalized.metadata, "rows": normalized.rows})
-        except ValidationError as error:
-            raise SerializationError("現在版の文書のモデル検証に失敗しました") from error
+        document = _decode_value(self._codec, {**current, "metadata": normalized.metadata, "rows": normalized.rows})
         if metadata_model is None:
             return document
 
-        # アダプターが指定したメタ型へ揃える。版変換は既に完了している。
+        # 呼出側が取得するメタ型の指定は、保存用codecの構成を変更しない。
         metadata = ModelBinding(type(document.metadata)).to_dict(document.metadata, by_alias=False)
         return RowsDocument(metadata=ModelBinding(metadata_model).restore_value(metadata), rows=document.rows)
-
-    def _restore_metadata(self, value: DictionaryValue) -> MetadataValue:
-        """ 現在版のメタを復元し、省略時も同じモデルの既定値・必須項目を適用する。
-        """
-        if self._metadata_binding is None:
-            raise ConfigurationError("metadataを指定してください。省略時の復元にはmetadata_modelの構成が必要です")
-
-        # メタだけを検証する。行数とメタが関連する独自decodeを空行で呼び出さない。
-        metadata = dict(value)
-        for field in self._version_keys:
-            metadata.pop(field, None)
-        field = self._metadata_version_fields[self._converter.current_version]
-        if field is not None:
-            metadata[field] = self._converter.current_version
-        return self._metadata_binding.restore_value(metadata)
 
     def save(
         self, path: str | Path, rows: Sequence[ModelValue], *, overwrite: bool = False,
         target_version: int | None = None, metadata: MetadataValue | None = None,
     ):
-        """ 行一覧を全件保存する。必須メタや維持するメタがある場合は明示して渡す。
+        """ 行一覧を全件保存する。省略したメタはcodecの現在モデルで補う。
         """
-        # メタを推測して既存ファイルから引き継がない。省略時は現在モデルの既定値を使う。
+        # メタの既定値・必須項目の検証はcodecへ任せ、Repositoryに型情報を持たせない。
         if metadata is None:
+            defaults = self._version_fields.stamp({}, self._converter.current_version)
             try:
-                metadata = self._restore_metadata({})
-            except SerializationError as error:
+                metadata = self._codec.decode_metadata(defaults)
+            except (ValidationError, SerializationError) as error:
                 raise SerializationError("メタ情報が必要です。metadataを指定するかsave_documentを使ってください") from error
         self.save_document(
             path, RowsDocument(metadata=metadata, rows=list(rows)), overwrite=overwrite, target_version=target_version,
@@ -450,33 +514,22 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         self, path: str | Path, document: RowsDocument[OtherMetadata, ModelValue], *,
         target_version: int | None = None, overwrite: bool = False, metadata_by_alias: bool = False,
     ):
-        """ 現在の保存辞書へ戻し、指定時だけdowncastして文書全体を出力する。
+        """ 現在文書をcodecで辞書化し、メタと行を一緒にdowncastして保存する。
         """
-        # 版変換の内部キーはフィールド名に固定する。保存先の別名はcastで表現する。
         if metadata_by_alias:
             raise ConfigurationError("版付きメタの出力名変更はcastで指定してください。metadata_by_aliasはFalseです")
 
-        # 出力版を決める。呼出時の指定、構成時の指定、現在版の順で選ぶ。
-        output_version = target_version if target_version is not None else self._target_version
-        if output_version is None:
-            output_version = self._converter.current_version
-
-        # metaも本文も現在版の辞書へ戻し、同じ経路で出力版まで変換する。
-        # 登録済みのメタ型があれば辞書入力も正規化する。独自codecには元の文書を渡す。
+        # 保存版を選び、codecが返した現在版の辞書を確認する。
+        version = _output_version(target_version, self._target_version, self._converter)
         current_document = cast(RowsDocument[MetadataValue, ModelValue], document)
-        if self._metadata_binding is not None:
-            raw_metadata = ModelBinding(type(document.metadata)).to_dict(document.metadata, by_alias=False)
-            metadata = self._restore_metadata(raw_metadata)
-            current_document = RowsDocument(metadata=metadata, rows=document.rows)
-        try:
-            current = self._encode_current(current_document)
-        except ValidationError as error:
-            raise SerializationError("保存する文書のモデル検証に失敗しました") from error
-        if self._converter.read_version(current) != self._converter.current_version:
-            raise SerializationError("encode_currentは現在版の版番号を含めてください")
-        converted = self._converter.convert(current, target_version=output_version)
+        current = _encode_value(self._codec, current_document, self._converter)
 
-        # 変換後のmetaと本文を一体で保存する。版番号の刻印はここで揃える。
+        # castへ渡す前にもメタの版を揃え、保存版への変換を文書全体へ適用する。
+        normalized = self._document(current)
+        current = {**current, "metadata": normalized.metadata, "rows": normalized.rows}
+        converted = self._converter.convert(current, target_version=version)
+
+        # 出力版に合うメタと行を、一つのファイルとして保存する。
         self._repository.save_document(path, self._document(converted), overwrite=overwrite)
 
 
