@@ -102,8 +102,10 @@ def lock_directory(directory: Path, *, timeout_seconds: float = 0, force: bool =
         yield resolved_directory
 
 
-def write_file_atomically(path: Path, content: bytes, *, commit_guard: CommitGuard | None = None):
-    """ バイト列を一時ファイルへ保存し、保存先を原子的に置き換える。
+def write_file_atomically(
+    path: Path, content: bytes | Callable[[BinaryIO], None], *, commit_guard: CommitGuard | None = None,
+):
+    """ バイト列または書込処理を一時ファイルへ適用し、保存先を原子的に置き換える。
 
     呼び出し元が必要なロックを保持すること。失敗時も一時ファイルを片付ける。
     """
@@ -113,8 +115,12 @@ def write_file_atomically(path: Path, content: bytes, *, commit_guard: CommitGua
 
     try:
         # 保存先へ触れる前に、一時ファイルの内容を最後まで書き出して同期する。
-        with os.fdopen(file_descriptor, "wb") as stream:
-            stream.write(content)
+        with os.fdopen(file_descriptor, "w+b") as stream:
+            # HDF5などは一時ファイルへ直接書き、完成したファイル全体のbytes化を省く。
+            if callable(content):
+                content(stream)
+            else:
+                stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
 

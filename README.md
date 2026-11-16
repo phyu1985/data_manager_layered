@@ -27,6 +27,9 @@ ObjectとRowsの共通構成は[版付きRepositoryとcodec](docs/VERSIONED_CODE
 Repository・ServiceのAPI変更と設定の適用範囲は、[整合性と移行](docs/INTERFACE_CONSISTENCY.md)を参照してください。
 実行例: `python -m examples.repository_interfaces outputs/repository-interfaces`。
 
+新しい解析一式の構成は[保存構成・配列・Presets](docs/ANALYSIS_STORAGE.md)を参照してください。
+V0バイナリ⇔V1 HDF5の[版付き波形](docs/WAVEFORM_VERSIONS.md)と[DataFrame読取](docs/FRAME_AND_PRESETS.md)の実行例も追加しています。
+
 ## 最初に動かす（PowerShell）
 
 このREADMEがあるフォルダで実行します。仮想環境を有効化しない場合も、以下のようにPythonの場所を直接指定できます。
@@ -38,7 +41,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main.py outputs/excel-run --report-format xlsx
 ```
 
-`requirements-dev.txt`はExcelと検証ツールを含みます。実行だけなら`requirements.txt`、Excelは`requirements-excel.txt`、DataFrameは`requirements-pandas.txt`を使います。
+`requirements-dev.txt`はExcelと検証ツールを含みます。実行だけなら`requirements.txt`、Excelは`requirements-excel.txt`、DataFrameは`requirements-pandas.txt`、HDF5波形は`requirements-hdf5.txt`を使います。
 
 全工程の例は、未作成の出力先を指定します。同じ出力先を指定すると、既存データ保護のためエラーになります。`outputs/first-run`には設定YAML・測定JSONL・選択した帳票の3ファイルができます。保存領域のstorage.jsonとapplication_controlが作られます。解析フォルダへ個別の.lockを並べず、ガードを管理領域へ集約します。
 
@@ -54,7 +57,7 @@ from DataManager import ObjectRepository, RowsRepository
 
 ## 読む順番
 
-まず[ファイル窓口と役割の整理](docs/FILE_INTERFACES.md)で、FileService / Repository / AnalysisWorkspaceの使い分けを確認できます。
+まず[保存構成・配列・Presets](docs/ANALYSIS_STORAGE.md)で、AnalysisFilesとRepositoryの役割を確認してください。[旧FileServiceの説明](docs/FILE_INTERFACES.md)は互換用です。
 
 1. [何を狙った構成か・依存方向・クラス図](docs/ARCHITECTURE.md)
 2. [加工から再解析・帳票までの手順とコードの対応](docs/WORKFLOW.md)

@@ -1,0 +1,47 @@
+""" レコード開始側の#と、レコード0件のヘッダだけの形式を確認する。
+"""
+import argparse
+from pathlib import Path
+from pydantic import BaseModel
+from DataManager import BlockRow, BlockRowsOptions, BlockRowsSerializer, RowsRepository, SerializationError
+
+
+class Record(BaseModel):
+    name: str
+    value: float
+
+
+def sample_start_markers(directory: Path):
+    """ 開始記号付きの複数件と、記号なしの0件を同じ設定で読み書きする。
+    """
+    serializer = BlockRowsSerializer(options=BlockRowsOptions(
+        rows=(BlockRow.root("name", "value"),), record_boundary="start",
+    ))
+    repository = RowsRepository(model=Record, base_directory=directory, serializers_by_extension={".txt": serializer})
+    rows = [Record(name="A", value=1), Record(name="B", value=2)]
+    repository.save("records.txt", rows)
+    assert repository.load("records.txt") == rows
+    assert not (directory / "records.txt").read_text().rstrip().endswith("#")
+    repository.save("empty.txt", [])
+    assert repository.load("empty.txt") == []
+    assert (directory / "empty.txt").read_text().strip() == "# name;value"
+    (directory / "broken.txt").write_text("#name;value\n#\nA\n", encoding="utf-8")
+    try:
+        repository.load("broken.txt")
+    except SerializationError:
+        pass
+    else:
+        raise AssertionError("開始側の形式でも列不足を受け付けてはいけません")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="開始側マーカーのBlockRows")
+    parser.add_argument("output", type=Path)
+    directory = parser.parse_args().output
+    directory.mkdir(parents=True, exist_ok=False)
+    sample_start_markers(directory)
+    print("BlockRows start markers:", directory.resolve())
+
+
+if __name__ == "__main__":
+    main()

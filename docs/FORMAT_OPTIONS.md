@@ -106,3 +106,10 @@ metadataにはCSVと同じCsvHeaderOptions / CsvKeyValueHeaderOptionsを渡し�
 | metadata_marker / metadata_separator / metadata_prefix / metadata_multiple | metadataへ共通ヘッダ設定を渡す |
 
 JSONL・KVには設定用クラスを追加していません。BlockRowsでは一行の定義であるBlockRowだけを追加しました。必要な入力検証・保存保護は残し、指定方法の組合せ確認と操作内の重複を減らしています。
+
+
+## BlockRowsの開始側マーカー
+
+`BlockRowsOptions(record_boundary="start")`は、#だけの独立行を各レコードの前へ置きます。
+最後のデータはEOFで確定し、0件なら列定義だけで終了します。既定のendは従来どおり終端を要求します。
+実行例は`python -m examples.block_start_markers outputs/block-start`です。列不足などの不完全なレコードはstartでも拒否します。

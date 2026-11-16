@@ -29,7 +29,7 @@ def yaml_example(directory: Path):
         templates_by_version={4: {".yaml": "v4.yaml"}, 2: {".yaml": "v2.yaml"}},
     )
     current = FileService(repository=repository, path="settings.yaml")
-    document = SettingsDocument(Settings(threshold=15, gain=2, generate_output=False), {})
+    document = SettingsDocument(settings=Settings(threshold=15, gain=2, generate_output=False), retained_values={})
     current.save(document)
     document.settings.threshold = 20
     current.save(document, overwrite=True)

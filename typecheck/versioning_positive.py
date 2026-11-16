@@ -11,6 +11,7 @@ from examples.number_count_csv import (
 
 from DataManager import (
     FunctionCodec, RowsFunctionCodec, ObjectModelCodec, RowsModelCodec,
+    BinaryRepository, WaveformDocument, WaveformModelCodec, VersionedWaveformRepository, Hdf5WaveformSerializer,
     FileService, ObjectRepository, RowsDocument, RowsRepository, VersionConverter,
     RowsDocumentRepository, RowsFileService, VersionedObjectRepository, VersionedRowsRepository,
 )
@@ -136,3 +137,17 @@ def verify_number_count_types(directory: Path):
     assert_type(file.load(), RowsDocument[TableMetadata, NumberModel | CountModel])
     legacy = FileService(repository=RowsDocumentRepository(repository=repository.for_version(0), metadata_model=TableMetadata), path="export.csv")
     assert_type(legacy.load(), RowsDocument[TableMetadata, NumberModel | CountModel])
+
+
+def verify_waveform_types(directory: Path):
+    """ 波形のMetaも、利用側でcastをせずに現在のモデルとして受け取る。
+    """
+    raw = BinaryRepository[dict[str, Any]](
+        base_directory=directory, serializers_by_extension={".h5": Hdf5WaveformSerializer()},
+    )
+    repository = VersionedWaveformRepository(
+        repository=raw, converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
+        codec=WaveformModelCodec(metadata_model=AnalysisMetadata, version_field="version", current_version=1),
+    )
+    assert_type(repository.load("data.h5"), WaveformDocument[AnalysisMetadata])
+    assert_type(repository.for_version(0).load("data.bin").metadata, AnalysisMetadata)

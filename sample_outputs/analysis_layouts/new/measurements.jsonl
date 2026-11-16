@@ -1,0 +1,2 @@
+{"__meta__": {"schema_version": 1, "mode": "single", "models": ["Measurement"]}}
+{"measurement_id": "A", "value": 4.0}

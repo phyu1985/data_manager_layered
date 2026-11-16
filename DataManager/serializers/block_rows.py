@@ -7,7 +7,7 @@ from collections.abc import Sequence
 import csv
 from dataclasses import dataclass
 from io import StringIO
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from pydantic import ValidationError
 
@@ -76,12 +76,15 @@ class BlockRowsOptions:
     empty_as_none: bool = True
     by_alias: bool = False
     metadata: HeaderOptions | None = None
+    record_boundary: Literal["end", "start"] = "end"
 
     def __post_init__(self):
         """ 文法と行の対応先を確定する。メタはヘッダ設定自身で検証済み。
         """
         self._check_grammar()
         self._check_targets()
+        if self.record_boundary not in ("end", "start"):
+            raise ConfigurationError("record_boundaryはendまたはstartです")
 
     def _check_grammar(self):
         """ ブロックとCSVセルを区切る記号を確認する。
@@ -156,7 +159,7 @@ class BlockRowsFormat:
             raise SerializationError("レコードの各行の列数が列定義と一致しません")
 
     def loads(self, text: str) -> BlockDocument:
-        """ 終端までを一件として確定し、未完の最終レコードを拒否する。
+        """ マーカーと行構成で各レコードを確定し、終端方式に応じてEOFを扱う。
         """
         options = self._options
         groups: list[list[str]] = []
@@ -194,13 +197,25 @@ class BlockRowsFormat:
         except csv.Error as error:
             raise SerializationError(f"複数行形式のCSVセルが不正です: {error}") from error
 
-        if in_header or current:
+        # 開始側のマーカー形式では、EOFで最後の一件を確定する。
+        # レコード0件なら列名だけで終了でき、マーカー行を要求しない。
+        if options.record_boundary == "start":
+            if in_header:
+                if options.columns is not None:
+                    if [len(group) for group in groups] != [len(group) for group in options.columns]:
+                        raise SerializationError("指定列の行構成がヘッダと一致しません")
+                    groups = [list(group) for group in options.columns]
+                self.validate_columns(groups)
+            elif current:
+                self._validate_record(groups, current)
+                records.append(current)
+        elif in_header or current:
             raise SerializationError("ヘッダまたは最終レコードの終端マーカーがありません")
 
         return BlockDocument(groups, records)
 
     def dumps(self, groups: Sequence[Sequence[str]], records: Sequence[Sequence[Sequence[Any]]]) -> str:
-        """ 行構成を照合し、ヘッダと各レコードを終端マーカーで閉じる。
+        """ 行構成を照合し、指定した開始側・終了側へマーカーを置く。
         """
         self.validate_columns(groups)
         options = self._options
@@ -216,11 +231,14 @@ class BlockRowsFormat:
             line = StringIO(newline="")
             csv.writer(line, delimiter=options.delimiter, lineterminator="\n", quoting=csv.QUOTE_ALL if options.delimiter == " " else csv.QUOTE_MINIMAL).writerow(group)
             output.write(options.header_prefix + " " + line.getvalue())
-        output.write(options.marker + "\n")
+        if options.record_boundary == "end":
+            output.write(options.marker + "\n")
 
         # 各セルの表現と行構成を確認し、最後の一件も必ず終端で閉じる。
         for record in records:
             self._validate_record(groups, record)
+            if options.record_boundary == "start":
+                output.write(options.marker + "\n")
             for cells in record:
                 if any(isinstance(value, (dict, list, tuple)) or "\n" in str(value) or "\r" in str(value) for value in cells):
                     raise SerializationError("この複数行形式は配列・セル内改行に対応しません")
@@ -230,7 +248,8 @@ class BlockRowsFormat:
                 if len(cells) == 1 and isinstance(cells[0], str) and cells[0] and not cells[0].strip():
                     raise SerializationError("空白だけの単一セル行は保存できません")
                 writer.writerow(cells)
-            output.write(options.marker + "\n")
+            if options.record_boundary == "end":
+                output.write(options.marker + "\n")
         return output.getvalue()
 
 

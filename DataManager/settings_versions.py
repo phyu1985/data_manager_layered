@@ -1,9 +1,10 @@
 """ 設定の隣接版変換と、現在モデルへの復元規則を一か所に置く。
 """
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
+
+from pydantic import BaseModel, ConfigDict
 
 from DataManager.file_io import CommitGuard
 from DataManager import FunctionCodec, ObjectRepository, VersionConverter, VersionedObjectRepository
@@ -12,10 +13,11 @@ from DataManager.repositories import default_object_serializers
 from DataManager.serializers.yaml import YamlDumpOptions, YamlSerializer
 
 
-@dataclass
-class SettingsDocument:
+class SettingsDocument(BaseModel):
     """ 設定値と、処理には使わない維持対象を読み書きの間だけまとめる。
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     settings: Settings
     retained_values: dict[str, Any]

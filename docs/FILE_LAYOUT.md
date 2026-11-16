@@ -16,7 +16,7 @@
 | examples/application_services.py | examples/application_services.py |
 | examples/run_analysis_workflow.py | examples/workflow.py |
 
-DataManager内の一般的なファイルは、repositories.py（ファイル操作）、file_io.py（ロック・原子的置換）、model_conversion.py（モデルと辞書）、versioning.py（隣接版キャスト）、services.py（保存先を固定した窓口）、waveform.py（波形読取）です。
+DataManager内の一般的なファイルは、repositories.py（ファイル操作）、file_io.py（ロック・原子的置換）、model_conversion.py（モデルと辞書）、versioning.py（隣接版キャスト）、services.py（旧FileServiceの互換窓口）、waveform.py（V0波形の読書き）です。
 
 serializers/にはjson.py・yaml.py・yaml_rows.py・custom_text.py・csv.py・jsonl.pyがあり、field_paths.pyがCSVの入れ子項目の列対応、yaml_values.pyがObject/Rowsで共用するYAML解析・値検証を担当します。DataManager/Excelにはapi.py・contracts.py・models.py・project.py・excel.py・template.pyと業務明細を橋渡しするadapter.pyがあります。
 
@@ -34,6 +34,18 @@ DataManager/storage.pyは保存領域の識別・編集権・保存確定時の�
 
 ## 窓口の役割整理
 
-DataManager/services.pyが汎用のFileService / FileReader / FileWriter、repositories.pyがRowsDocumentRepository、versioning.pyがVersionedObjectRepository / VersionedRowsRepositoryです。UseCase/analysis.pyはAnalysisWorkspace、processing.pyは加工入力の組立て、external_updates.pyはExternalUpdaterです。帳票はDataManager/report_repository.pyのReportRepositoryへ移し、report_export.pyは旧名の互換窓口です。詳細は[FILE_INTERFACES.md](FILE_INTERFACES.md)を参照してください。
+DataManager/services.pyは旧FileService / FileReader / FileWriterの互換用です。新しい経路はRepositoryを直接使い、AnalysisFilesが配置と対象別保存をまとめます。repositories.pyがRowsDocumentRepository、versioning.pyがVersionedObjectRepository / VersionedRowsRepository / VersionedWaveformRepositoryです。UseCase/analysis.pyはAnalysisWorkspace、processing.pyは加工入力の組立て、external_updates.pyはExternalUpdaterです。帳票はDataManager/report_repository.pyのReportRepositoryへ移し、report_export.pyは旧名の互換窓口です。詳細は[FILE_INTERFACES.md](FILE_INTERFACES.md)を参照してください。
 
 attribute_blocks.pyは旧AttributeBlockSerializerの移行窓口、block_rows.pyはBlockRowによる直下・一覧への対応付け、examples/versioned_files.pyはYAMLの版別テンプレート・metaの版変換・属性行の例です。構成と保存順は[TEMPLATES_AND_VERSIONS.md](TEMPLATES_AND_VERSIONS.md)を参照してください。
+
+## 配列・波形・配置の追加
+
+- `DataManager/binary_repository.py`：バイト列のSerializerとファイルのロック・保存を接続。
+- `DataManager/serializers/arrays.py`：配列のNPZ保存、圧縮／非圧縮の切替。
+- `DataManager/waveform_models.py`：現在のMetaと配列を持つWaveformDocumentとcodec。
+- `DataManager/serializers/waveform_document.py`：V0波形の文書アダプターと、以前のNPZ例の互換読書き。
+- `DataManager/serializers/hdf5_waveform.py`：V1以降のHDF5、圧縮設定、配列の直接読書き。
+- `DataManager/analysis_layout.py`：本体の配置設定と旧フォルダの読取専用・新規作成の入口。
+- `examples/analysis_bundle/`：架空の8種類のファイルを扱う構成例。本体の実在モデルを増やすものではない。
+
+使い分けは[解析ファイルの構成](ANALYSIS_STORAGE.md)、[波形の版変換](WAVEFORM_VERSIONS.md)、[DataFrameとPresets](FRAME_AND_PRESETS.md)を参照してください。

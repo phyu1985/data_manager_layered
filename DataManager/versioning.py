@@ -9,6 +9,8 @@ from typing import Any, Generic, TypeVar, cast, overload
 
 from pydantic import BaseModel, ValidationError
 
+from DataManager.binary_repository import BinaryRepository
+from DataManager.waveform_models import WaveformDocument, WaveformModelCodec, copy_waveform
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.repositories import ObjectRepository
 from DataManager.repositories import RowsRepository
@@ -107,8 +109,13 @@ class VersionConverter:
         """
         return self.convert(value, target_version=self._current_version)
 
-    def convert(self, value: DictionaryValue, *, target_version: int) -> DictionaryValue:
-        """ 必要な経路を確認してから、呼出元の辞書を変更せず変換する。
+    def convert(
+        self, value: DictionaryValue, *, target_version: int, copy_value: VersionCast = deepcopy,
+    ) -> DictionaryValue:
+        """ 必要な経路を確認してから、独立した作業辞書へcastを適用する。
+
+        通常は全体をdeepcopyする。波形はcopy_valueでメタの複製と配列の保護を指定し、
+        巨大な配列の全量コピーを避ける。独自の複製関数も呼出元を保護すること。
         """
         # ファイル拡張子から版を推測しない。版番号で、隣接する版の変換経路を決める。
         source_version = self.read_version(value)
@@ -123,7 +130,7 @@ class VersionConverter:
                 raise ConfigurationError(f"V{step_version}→V{step_version + direction}のキャストがありません")
 
         # キャストが辞書を書き換えても、呼出元の値と途中失敗の影響を切り離す。
-        converted_value = deepcopy(value)
+        converted_value = _require_dict(copy_value(value))
         converted_value[self._version_field] = source_version
 
         for step_version in source_versions:
@@ -531,6 +538,80 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
 
         # 出力版に合うメタと行を、一つのファイルとして保存する。
         self._repository.save_document(path, self._document(converted), overwrite=overwrite)
+
+
+class VersionedWaveformRepository(Generic[MetadataValue]):
+    """ バイナリ波形の版変換と、現在の型付きMeta・配列のcodecを接続する。
+
+    V0 / V1の物理形式は元のBinaryRepositoryが選び、項目や値の変更はcastへ任せる。
+    """
+
+    def __init__(
+        self, *, repository: BinaryRepository[DictionaryValue], converter: VersionConverter,
+        codec: VersionCodec[WaveformDocument[MetadataValue]], target_version: int | None = None,
+        read_version: Callable[[DictionaryValue], int] | None = None,
+    ):
+        self._repository = repository
+        self._converter = converter
+        self._codec = codec
+        self._target_version = _configured_target(target_version, converter.current_version)
+        self._read_version = read_version
+        self._version_fields = _VersionFields(converter, None, read_version)
+
+    @classmethod
+    def for_model(
+        cls, *, repository: BinaryRepository[DictionaryValue], converter: VersionConverter,
+        model: type[OtherMetadata], target_version: int | None = None,
+        read_version: Callable[[DictionaryValue], int] | None = None,
+    ) -> VersionedWaveformRepository[OtherMetadata]:
+        """ 現在Metaのcodecを自動構成し、配列と一緒に扱う入口を作る。
+        """
+        return VersionedWaveformRepository(
+            repository=repository, converter=converter,
+            codec=WaveformModelCodec(
+                metadata_model=model, version_field=converter.version_field, current_version=converter.current_version,
+            ),
+            target_version=target_version, read_version=read_version,
+        )
+
+    def for_version(self, target_version: int | None) -> VersionedWaveformRepository[MetadataValue]:
+        """ 読取規則とcodecを保ち、保存版だけを切り替えた構成を返す。
+        """
+        return VersionedWaveformRepository(
+            repository=self._repository, converter=self._converter, codec=self._codec,
+            target_version=target_version, read_version=self._read_version,
+        )
+
+    def load(self, path: str | Path) -> WaveformDocument[MetadataValue]:
+        """ 生の波形文書をupcastし、現在Metaと配列へ復元する。
+        """
+        # Serializerが物理形式から版と配列を復元した後で、文書全体をcastする。
+        source = self._repository.load(path)
+        source[self._converter.version_field] = self._version_fields.read(source)
+
+        # 読込直後の配列には外部の参照がない。メタだけを複製してcastへ渡す。
+        current = self._converter.convert(
+            source, target_version=self._converter.current_version,
+            copy_value=lambda value: copy_waveform(value, protect_data=False),
+        )
+        current = self._version_fields.canonical(current, self._converter.current_version)
+        return _decode_value(self._codec, current)
+
+    def save(
+        self, path: str | Path, value: WaveformDocument[MetadataValue], *,
+        target_version: int | None = None, overwrite: bool = False,
+    ):
+        """ 配列をJSON化せずdowncastし、選択した物理形式へ保存する。
+        """
+        version = _output_version(target_version, self._target_version, self._converter)
+        current = _encode_value(self._codec, value, self._converter)
+
+        # 配列は読取専用ビューで共有する。値を変えるcastは新しい配列を作る。
+        output = self._converter.convert(
+            current, target_version=version, copy_value=lambda value: copy_waveform(value, protect_data=True),
+        )
+        output = self._version_fields.canonical(output, version)
+        self._repository.save(path, output, overwrite=overwrite)
 
 
 # 旧名は移行用の別名。パスを受け取る部品はRepositoryとして扱う。

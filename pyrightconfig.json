@@ -42,6 +42,9 @@
     "DataManager/storage.py",
     "DataManager/frames.py",
     "DataManager/object_models.py",
-    "DataManager/version_codecs.py"
+    "DataManager/version_codecs.py",
+    "DataManager/binary_repository.py",
+    "DataManager/analysis_layout.py",
+    "DataManager/waveform_models.py"
   ]
 }

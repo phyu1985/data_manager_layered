@@ -125,6 +125,8 @@ Rowsのメタ出力名の版変更はcastへ記述し、metadata_by_alias=True�
 sample_object、sample_rows、sample_custom_readersを分けてあり、直接codecを指定する構成と便利な入口の両方を確認できます。
 
 
+波形のMeta＋配列も同じ接続方法で扱えます。[版付き波形](WAVEFORM_VERSIONS.md)を参照してください。
+
 ## 検証
 
 既存回帰テスト313件、版付き・テンプレート・混在モデルなどの実行例12種類、型誤入力確認5種類が通過しました。

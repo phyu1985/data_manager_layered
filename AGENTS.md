@@ -5,6 +5,7 @@
 - メンバ変数は原則として単一アンダースコア付きの非公開属性にする。
 - 外部からの参照が必要な場合だけ公開する。参照のみなら読み取り専用propertyを使う。
 - 設定用のfrozen dataclassの項目と、業務用Pydanticモデルのフィールドは、利用側が指定する公開項目として扱う。
+- データの入れ物は原則としてPydantic BaseModelを使う。変更不可の設定・計算結果など、意図が明確なfrozen dataclassは維持してよい。
 - 名前は短くても役割が分かるものにする。長くすればよいわけではなく、文脈とスコープに合わせる。
 - 辞書化はto_dictなど慣用的な表現を使う。短いループではi / jも使える。長いスコープ・複数の候補がある場面ではmodel_class / dump_options / file_descriptor等で区別する。
 - JSON / JSONL、Pythonで一般的な`self`、`load` / `save`、`dumps` / `loads`、pytestのfixture名など、定着した名称は使ってよい。
@@ -55,7 +56,7 @@
 
 ## 名前とI/F
 
-- Repositoryはload(path)/save(path,value)、FileServiceは構成済みパスに対するload()/save(value)/save_as(path,value)とする。読取/書込専用はFileReader/FileWriterを選ぶ。
+- 新規の入出力はRepositoryのload(path)/save(path,value)を使い、AnalysisFilesが配置と対象別保存をまとめる。FileService / FileReader / FileWriterは既存コードの互換用に残し、本体の経路へ重ねない。
 - 版変換の有無をServiceの呼び方へ漏らさず、Versioned…Repositoryへ委譲する。
 - 解析の編集管理はAnalysisWorkspace、加工入力の組立てはUseCase.processing、外部反映はExternalUpdaterとする。
 - 旧名は移行用として区別し、現行例・説明へ新旧の流儀を混在させない。
@@ -64,7 +65,7 @@
 
 - 計算関数は入力Presetsを変更せず、必要な計算結果を返す。UseCaseが結果を明示的に反映し、変更対象を選んで保存する。
 - AnalysisWorkspaceは編集権と保存を管理する。解析アルゴリズムを持たせない。
-- コアのコメントは、初見・久しぶりの読者が何を作る処理か、どの段階で何を確定するかをつかめるようにする。目的・流れ・判断理由を節目に短く記す。
+- コアのコメントは、初見・久しぶりの読者が何を作る処理か、どの段階で何を確定するかをつかめるようにする。理由に加え、「ここから何をするか」を示す短い見出しも節目に記す。
 
 ## YAMLと構造付きブロック
 

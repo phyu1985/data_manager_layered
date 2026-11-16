@@ -1,4 +1,6 @@
-# 名前から役割と呼び方を類推する
+# 旧FileService APIの互換資料
+
+現在の標準構成は[保存構成・配列・Presets](ANALYSIS_STORAGE.md)です。本体のAnalysisFiles / UseCaseはRepositoryを直接使います。以下は既存のパス固定APIを維持するための説明です。
 
 ファイル操作、版変換、解析の編集管理、外部反映を、同じServiceという名前で一括りにしない構成へ整理しました。通常・版変換付き・メタ付きのファイルも、利用側では同じFileServiceのload/save/save_asで扱えます。
 

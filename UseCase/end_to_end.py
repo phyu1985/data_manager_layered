@@ -7,7 +7,6 @@ from DataManager.storage import Storage
 from DataManager.analysis_files import AnalysisFiles
 from DataManager.raw_readings import read_raw
 from DataManager.report_repository import ReportRepository
-from DataManager.services import FileWriter
 from Domain.models import ProcessingPresets
 from Domain.processing import process_readings
 from Domain.analysis import analyze_readings
@@ -102,8 +101,8 @@ def run(
     # 6. 再読した最新状態から明細を作る。Excel等の出力処理へ解析ロジックを持ち込まない。
     rows = build_report_rows([analysis.load()])
     report_path = output_directory / f"report.{report_format}"
-    reports = FileWriter(repository=ReportRepository(output_directory), path=report_path.resolve())
-    reports.save(rows)
+    reports = ReportRepository(output_directory)
+    reports.save(report_path.resolve(), rows)
     notify(f"帳票: {report_path.resolve()}")
 
     return DemoResult(analysis.directory, report_path.resolve(), first_result.summary, second_result.summary)

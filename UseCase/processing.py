@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from DataManager.services import FileReader
 from DataManager.settings_versions import create_settings_repository
 from Domain.models import ProcessingPresets
 
@@ -14,7 +13,7 @@ def load_processing_presets(path: Path, raw_values: Sequence[float]) -> tuple[Pr
     """
     # 旧版設定を現在モデルで読み、加工用の値と維持項目を分けて受け渡す。
     source = path.resolve()
-    document = FileReader(repository=create_settings_repository(source.parent), path=source.name).load()
+    document = create_settings_repository(source.parent).load(source.name)
 
     # 設定と生データから、加工処理へ渡す入力を組み立てる。
     presets = ProcessingPresets(

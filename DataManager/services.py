@@ -1,4 +1,4 @@
-""" ファイル名と入出力方針を固定し、ユースケースへ小さな操作を提供する。
+""" 旧パス固定APIの互換窓口。新規のAnalysisFilesはRepositoryを直接使う。
 """
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ class FileService(Generic[ReadValue, ServiceWriteValue]):
 
 
 class ObjectFileService(Generic[ModelValue]):
-    """ 固定テンプレート用の従来窓口。新規構成はFileServiceを使う。
+    """ 固定テンプレート用の従来窓口。新規構成はRepositoryへ直接委譲する。
     """
 
     def __init__(

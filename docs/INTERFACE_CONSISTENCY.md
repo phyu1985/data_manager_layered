@@ -1,5 +1,7 @@
 # Repository / Serviceの整合性と移行
 
+FileServiceの例は互換用です。現在のアプリ構成は[保存構成・配列・Presets](ANALYSIS_STORAGE.md)を参照してください。
+
 通常・版付きRowsの基本操作を揃えました。メタを保持する処理は、文書として読み書きします。
 
 | 操作 | RowsRepository / VersionedRowsRepository |

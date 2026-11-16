@@ -14,9 +14,9 @@ from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field
 
 from DataManager.errors import ConfigurationError, SerializationError
-from DataManager.file_io import lock_file, resolve_file_path, validate_lock_timeout
+from DataManager.file_io import CommitGuard, lock_file, resolve_file_path, validate_lock_timeout, write_file_atomically
 
-WaveformArray = NDArray[np.int16] | NDArray[np.uint16]
+WaveformArray = NDArray[np.int16 | np.uint16]
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,8 @@ class WaveformHeader:
 
 HeaderReader = Callable[[BinaryIO], WaveformHeader]
 Decryptor = Callable[[BinaryIO], BinaryIO]
+HeaderWriter = Callable[[Mapping[str, Any], bytes], bytes]
+Encryptor = Callable[[bytes], bytes]
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,8 @@ class WaveformOptions:
     channel_source: Literal["auto", "list", "mask"] = "auto"
     decrypt: Literal["auto", "none", "shn"] | Decryptor = "auto"
     decryptor: Decryptor | None = None
+    header_writer: HeaderWriter | None = None
+    encryptor: Encryptor | None = None
 
 
 class WaveformObject(BaseModel):
@@ -81,8 +85,36 @@ def _parse_integer(value: object, field_name: str) -> int:
         raise WaveformFormatError(f"{field_name}は整数で指定してください: {value!r}") from error
 
 
+def read_channel_order(
+    header: Mapping[str, Any], *, source: Literal["auto", "list", "mask"] = "auto",
+) -> list[int]:
+    """ 正規化したchannelsまたはchannel_maskを、並び順のあるリストへ戻す。
+    """
+    if source in ("auto", "list") and "channels" in header:
+        channel_values = header["channels"]
+        if isinstance(channel_values, str):
+            channel_values = [part.strip() for part in channel_values.split(",")]
+        if not isinstance(channel_values, (list, tuple)):
+            raise WaveformFormatError("channelsは整数の一覧またはカンマ区切り文字列です")
+        channels = [
+            _parse_integer(value, "channels")
+            for value in cast(list[object] | tuple[object, ...], channel_values)
+        ]
+    elif source in ("auto", "mask") and "channel_mask" in header:
+        channel_mask = _parse_integer(header["channel_mask"], "channel_mask")
+        if channel_mask <= 0:
+            raise WaveformFormatError("channel_maskは正の整数で指定してください")
+        channels = [index for index in range(channel_mask.bit_length()) if channel_mask & (1 << index)]
+    else:
+        raise WaveformFormatError("channelsまたはchannel_maskが必要です")
+
+    if not channels or len(channels) != len(set(channels)) or any(value < 0 for value in channels):
+        raise WaveformFormatError("チャネルは重複のない0以上の整数を1個以上指定してください")
+    return channels
+
+
 class BinaryWaveformSerializer:
-    """ ヘッダー解析と復号を外部へ委譲し、波形本体を復元する読み取り専用Serializer。
+    """ ヘッダー解析・生成を外部へ委譲し、独自波形を配列と相互変換するSerializer。
 
     開始位置を推測しない。社内の解析関数は、汎用項目と開始位置だけを返せばよい。
     入力ストリームの寿命は操作単位で管理し、返す配列はストリームから独立させる。
@@ -156,29 +188,9 @@ class BinaryWaveformSerializer:
         return WaveformHeader(values=normalized_values, data_offset=result.data_offset)
 
     def _read_channels(self, header: Mapping[str, Any]) -> list[int]:
-        """ 正規化したchannelsまたはchannel_maskを、並び順のあるリストへ戻す。
+        """ 構成したチャネルの指定方法で、順序付きの一覧へ戻す。
         """
-        if self._options.channel_source in ("auto", "list") and "channels" in header:
-            channel_values = header["channels"]
-            if isinstance(channel_values, str):
-                channel_values = [part.strip() for part in channel_values.split(",")]
-            if not isinstance(channel_values, (list, tuple)):
-                raise WaveformFormatError("channelsは整数の一覧またはカンマ区切り文字列です")
-            channels = [
-                _parse_integer(value, "channels")
-                for value in cast(list[object] | tuple[object, ...], channel_values)
-            ]
-        elif self._options.channel_source in ("auto", "mask") and "channel_mask" in header:
-            channel_mask = _parse_integer(header["channel_mask"], "channel_mask")
-            if channel_mask <= 0:
-                raise WaveformFormatError("channel_maskは正の整数で指定してください")
-            channels = [index for index in range(channel_mask.bit_length()) if channel_mask & (1 << index)]
-        else:
-            raise WaveformFormatError("channelsまたはchannel_maskが必要です")
-
-        if not channels or len(channels) != len(set(channels)) or any(value < 0 for value in channels):
-            raise WaveformFormatError("チャネルは重複のない0以上の整数を1個以上指定してください")
-        return channels
+        return read_channel_order(header, source=self._options.channel_source)
 
     def _read_array(
         self, stream: BinaryIO, header: WaveformHeader, *, first_sample_only: bool,
@@ -230,6 +242,75 @@ class BinaryWaveformSerializer:
         # frombufferの参照元が閉じても利用でき、呼び出し元が安全に編集できる配列を返す。
         return cast(WaveformArray, array.copy()), channels, normalized_header
 
+    def dumps(self, value: WaveformObject) -> bytes:
+        """ 波形を16bit本体へ戻し、正式な生成関数のヘッダと結合する。
+        """
+        if value.meta:
+            raise WaveformFormatError("補助metaはV0ヘッダへ明示的に移すか、V1のretained_valuesへ保存してください")
+        writer = self._options.header_writer
+        if writer is None:
+            raise ConfigurationError("正式なヘッダを生成するheader_writerを指定してください")
+
+        # 値を丸めたり桁あふれさせず、旧形式へ保存できる配列か確認する。
+        array = value.data
+        channels = list(value.channel_order)
+        if array.ndim != 3 or array.shape[1] != len(channels) or array.shape[2] != 2:
+            raise WaveformFormatError("波形は(samples, channels, 2)の配列が必要です")
+        if not channels or len(channels) != len(set(channels)) or any(type(channel) is not int or channel < 0 for channel in channels):
+            raise WaveformFormatError("チャネルは重複のない0以上の整数が必要です")
+        header = dict(value.header)
+        endianness = self._options.endianness or header.get("endianness", "little")
+        signed = self._options.signed if self._options.signed is not None else header.get("signed", True)
+        if endianness not in ("little", "big") or type(signed) is not bool:
+            raise WaveformFormatError("endiannessはlittle/big、signedはboolで指定してください")
+        limits = np.iinfo(np.int16 if signed else np.uint16)
+        if array.dtype.kind not in "iu" or (array.size and (int(array.min()) < limits.min or int(array.max()) > limits.max)):
+            raise WaveformFormatError("旧波形へ出力する値は16bit範囲内の整数に明示変換してください")
+
+        # 実際の配列から件数と順序を記録し、指定のバイト順で本体を作る。
+        header.update(channels=channels, samples=array.shape[0], endianness=endianness, signed=signed)
+        if "channel_mask" in header or self._options.channel_source == "mask":
+            header["channel_mask"] = sum(1 << channel for channel in channels)
+        dtype = np.dtype(("<" if endianness == "little" else ">") + ("i2" if signed else "u2"))
+        body = array.astype(dtype, copy=False).tobytes(order="C")
+        try:
+            header_bytes = writer(header, body)
+        except Exception as error:
+            raise WaveformFormatError(f"ヘッダ生成に失敗しました: {error}") from error
+        if not isinstance(cast(object, header_bytes), bytes):
+            raise WaveformFormatError("header_writerはbytesを返してください")
+        serialized = header_bytes + body
+
+        # 読取関数もある場合は、境界・チャネル・件数を生成結果と照合する。
+        if self._options.header_reader is not None:
+            parsed = self._read_header(BytesIO(serialized))
+            if parsed.data_offset != len(header_bytes) or self._read_channels(parsed.values) != channels:
+                raise WaveformFormatError("生成ヘッダの境界またはチャネル順序が配列と一致しません")
+            if "samples" in parsed.values and _parse_integer(parsed.values["samples"], "samples") != array.shape[0]:
+                raise WaveformFormatError("生成ヘッダのサンプル数が配列と一致しません")
+            for name, expected in (("endianness", endianness), ("signed", signed)):
+                if name in parsed.values and parsed.values[name] != expected:
+                    raise WaveformFormatError(f"生成ヘッダの{name}が配列の出力設定と一致しません")
+
+        if self._options.encryptor is not None:
+            try:
+                serialized = self._options.encryptor(serialized)
+            except Exception as error:
+                raise WaveformFormatError(f"暗号化に失敗しました: {error}") from error
+            if not isinstance(cast(object, serialized), bytes):
+                raise WaveformFormatError("encryptorはbytesを返してください")
+        return serialized
+
+    def dump(self, value: WaveformObject) -> bytes:
+        """ 既存のloadと対になる入口。新規のバイト列変換はdumps / loadsで呼べる。
+        """
+        return self.dumps(value)
+
+    def loads(self, serialized: bytes) -> WaveformObject:
+        """ メモリ上のバイト列を復元する。従来のloadも利用できる。
+        """
+        return self.load(serialized)
+
     def _load_from_stream(self, source: BinaryIO, path: Path) -> WaveformObject:
         # 復号・ヘッダ解析・本体復元を同じ資源管理の中で完了させる。
         with ExitStack() as resources:
@@ -264,17 +345,18 @@ class BinaryWaveformSerializer:
 
 
 class WaveformRepository:
-    """ 波形読み込みとpeekの排他・パス解決を行う読み取り専用の入口。
+    """ 波形の読書きとpeekの排他・パス解決を担当する入口。
     """
 
     def __init__(
         self, *, base_directory: Path, options: WaveformOptions | None = None,
-        lock_timeout_seconds: float = 10,
+        lock_timeout_seconds: float = 10, commit_guard: CommitGuard | None = None,
     ):
         validate_lock_timeout(lock_timeout_seconds)
         self._base_directory = base_directory.resolve()
         self._options = options or WaveformOptions()
         self._lock_timeout_seconds = lock_timeout_seconds
+        self._commit_guard = commit_guard
 
     def load(self, path: str | Path, *, options: WaveformOptions | None = None) -> WaveformObject:
         """ ロック中に波形ファイル全体を復元する。
@@ -285,6 +367,22 @@ class WaveformRepository:
 
         with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds):
             return serializer.load_file(target_path)
+
+    def save(
+        self, path: str | Path, value: WaveformObject, *, overwrite: bool = False,
+        options: WaveformOptions | None = None,
+    ):
+        """ 書込ハンドラで波形全体を生成し、保存先をアトミックに置換する。
+        """
+        target = resolve_file_path(self._base_directory, path)
+        selected = options or self._options
+        if target.suffix.lower() == ".shn" and selected.encryptor is None:
+            raise ConfigurationError(".shnへの保存にはencryptorを指定してください")
+        serialized = BinaryWaveformSerializer(options=selected).dumps(value)
+        with lock_file(target, timeout_seconds=self._lock_timeout_seconds):
+            if target.exists() and not overwrite:
+                raise FileExistsError(target)
+            write_file_atomically(target, serialized, commit_guard=self._commit_guard)
 
     def peek(self, path: str | Path, *, options: WaveformOptions | None = None) -> WaveformArray:
         """ ロック中に先頭1サンプルを読み、全件読み込みより軽いプレビューを返す。

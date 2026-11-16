@@ -26,3 +26,4 @@ jobs:
       - run: python -m examples.extended_formats outputs/ci-extended --pandas
       - run: python -m examples.shared_editing outputs/ci-shared
       - run: python -m examples.versioned_files outputs/ci-versioned-files
+      - run: python -m examples.array_waveform outputs/ci-waveform

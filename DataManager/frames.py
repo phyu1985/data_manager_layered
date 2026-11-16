@@ -1,7 +1,8 @@
 """ 表への変換をファイル文法から分離する。pandasは必要なときだけ読み込む。
 """
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Generic, Protocol, cast
 
 from pydantic import BaseModel
 
@@ -44,3 +45,32 @@ def from_frame(frame: "pd.DataFrame", *, model: type[ModelValue]) -> list[ModelV
     records = frame.astype(object).where(frame.notna(), None).to_dict(orient="records")
     # 全列名を上で実行時確認した後のcastであり、値の検証はrestore_valueが行う。
     return [binding.restore_value(cast(dict[str, Any], row)) for row in records]
+
+
+class _RowsReader(Protocol[ModelValue]):
+    """ モデルまたは辞書の一覧を読む最小契約。
+    """
+
+    def load(self, path: str | Path, /) -> list[ModelValue]:
+        ...
+
+
+class FrameReader(Generic[ModelValue]):
+    """ 行一覧をDataFrameとして返す。変換する列・dtypeを構築時に固定する。
+
+    メタを捨てて誤保存しないよう、保存操作は提供しない。
+    """
+
+    def __init__(
+        self, *, repository: _RowsReader[ModelValue], columns: Sequence[str],
+        dtypes: Mapping[str, Any] | None = None,
+    ):
+        self._repository = repository
+        self._columns = tuple(columns)
+        self._dtypes = dict(dtypes) if dtypes is not None else None
+
+    def load(self, path: str | Path) -> "pd.DataFrame":
+        """ 版変換を含む読取を委譲し、宣言した列構成の表へ変換する。
+        """
+        rows = self._repository.load(path)
+        return to_frame(rows, columns=self._columns, dtypes=self._dtypes)

@@ -8,6 +8,7 @@ from threading import get_ident
 from typing import Any
 
 from DataManager.storage import EditConflictError, EditSession, Storage
+from DataManager.analysis_layout import AnalysisLayout
 from DataManager.analysis_files import AnalysisDocument, AnalysisFiles
 from Domain.models import AnalysisPresets
 from Domain.results import AnalysisResult
@@ -49,12 +50,12 @@ class AnalysisWorkspace:
     edit()で渡したPresetsだけを保存対象とし、別画面の値の誤保存を防ぐ。
     """
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, layout: AnalysisLayout | None = None):
         """ 解析フォルダと保存担当を固定する。ここでは編集を開始しない。
         """
         self._directory = directory.resolve()
         self._storage = Storage.discover(self._directory)
-        self._files = AnalysisFiles(self._directory, commit_guard=self._write_guard)
+        self._files = AnalysisFiles(self._directory, layout=layout, commit_guard=self._write_guard)
         self._edit: _EditState | None = None
 
     @property
@@ -139,7 +140,8 @@ class AnalysisWorkspace:
             raise RuntimeError("編集中に初回保存を開始できません")
 
         with self._storage.edit(self._directory) as session:
-            self._edit = _EditState(AnalysisDocument(presets, retained_values or {}), get_ident(), session)
+            document = AnalysisDocument(presets=presets, retained_values=retained_values or {})
+            self._edit = _EditState(document, get_ident(), session)
             try:
                 self._files.save_initial(presets, retained_values or {})
             finally:

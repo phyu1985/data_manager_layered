@@ -2,6 +2,11 @@
 """
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.documents import RowsDocument
+from DataManager.binary_repository import BinaryRepository
+from DataManager.serializers.hdf5_waveform import Hdf5DumpOptions, Hdf5WaveformSerializer
+from DataManager.serializers.arrays import ArrayDumpOptions, ArrayValue, NpzArraySerializer
+from DataManager.waveform_models import WaveformDocument, WaveformModelCodec
+from DataManager.serializers.waveform_document import BinaryWaveformDocumentSerializer, NpzWaveformSerializer
 from DataManager.file_io import lock_directory
 from DataManager.repositories import ObjectRepository, RowsRepository, RowsDocumentRepository
 from DataManager.serializers.csv import CsvSerializer
@@ -24,17 +29,20 @@ from DataManager.object_models import ObjectModelCodec
 from DataManager.rows_models import RowsModelCodec
 from DataManager.version_codecs import FunctionCodec, RowsFunctionCodec, VersionCodec, RowsCodec
 from DataManager.versioning import (
-    VersionConverter, VersionedObjectRepository, VersionedRowsRepository,
+    VersionConverter, VersionedObjectRepository, VersionedRowsRepository, VersionedWaveformRepository,
     VersionedObjectService, VersionedRowsService,
 )
 from DataManager.storage import Storage, EditorInfo, EditSession, EditConflictError, EditRevokedError
-from DataManager.frames import to_frame, from_frame
+from DataManager.frames import FrameReader, to_frame, from_frame
 from DataManager.waveform import (
-    BinaryWaveformSerializer, HeaderReader, WaveformArray, WaveformDecryptError,
+    BinaryWaveformSerializer, HeaderReader, HeaderWriter, WaveformArray, WaveformDecryptError,
     WaveformFormatError, WaveformHeader, WaveformObject, WaveformOptions, WaveformRepository,
 )
 
 __all__ = [
+    "BinaryRepository", "ArrayDumpOptions", "ArrayValue", "NpzArraySerializer",
+    "WaveformDocument", "WaveformModelCodec", "VersionedWaveformRepository",
+    "BinaryWaveformDocumentSerializer", "Hdf5DumpOptions", "Hdf5WaveformSerializer", "NpzWaveformSerializer", "HeaderWriter", "FrameReader",
     "FileService", "FileReader", "FileWriter", "RowsDocumentRepository",
     "VersionedObjectRepository", "VersionedRowsRepository",
     "VersionCodec", "RowsCodec", "ObjectModelCodec", "RowsModelCodec", "FunctionCodec", "RowsFunctionCodec",

@@ -1,4 +1,4 @@
-""" 従来の帳票出力名の互換窓口。新規コードはReportRepositoryとFileWriterを使う。
+""" 従来の帳票出力名の互換窓口。新規コードはReportRepositoryを直接使う。
 """
 from collections.abc import Callable, Sequence
 from pathlib import Path
