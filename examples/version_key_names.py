@@ -8,9 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from DataManager import (
-    RowsDocumentRepository,
-    BlockRow, BlockRowsOptions, BlockRowsSerializer, CsvHeaderField, CsvHeaderOptions,
-    FileService, JsonlSerializer, RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
+    BlockRow, BlockRowsOptions, BlockRowsSerializer, CsvHeaderField, CsvHeaderOptions, JsonlSerializer,
+    RowsRepository, VersionConverter, VersionedRowsRepository,
 )
 
 
@@ -78,14 +77,14 @@ def sample_version_key_names(directory: Path):
     original = source.read_bytes()
     repository = create_repository(directory)
 
-    document = FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=Config), path="source_v0.blocks").load()
+    document = repository.load_document('source_v0.blocks', metadata_model=Config)
     assert document.metadata == Config(version=1, threshold=2.5)
     assert document.rows == [Reading(time=0, value=1.2)]
 
-    FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=Config), path="current_v1.jsonl").save(document)
-    legacy = FileService(repository=RowsDocumentRepository(repository=repository.for_version(0), metadata_model=Config), path="export_v0.blocks")
-    legacy.save(document)
-    assert legacy.load() == document
+    repository.save_document('current_v1.jsonl', document)
+    legacy = repository.for_version(0)
+    legacy.save_document('export_v0.blocks', document)
+    assert legacy.load_document('export_v0.blocks', metadata_model=Config) == document
     assert repository.load_document("current_v1.jsonl") == document
     assert source.read_bytes() == original
 

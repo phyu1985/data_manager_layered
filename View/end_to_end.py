@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 from UseCase.end_to_end import DEFAULT_RAW, ReviewSummary, run
+from View.storage import show_cleanup
 
 
 def show_summary(label: str, summary: ReviewSummary):
@@ -20,6 +21,7 @@ def main():
     """
     parser = argparse.ArgumentParser(description="生データから再解析・帳票までの利用例")
     parser.add_argument("output_directory", type=Path)
+    parser.add_argument("--storage-root", type=Path, help="共通のデータ保存先。出力先はこの配下へ指定")
     parser.add_argument("--raw", type=Path, default=DEFAULT_RAW)
     parser.add_argument("--dataset", default="sample01")
     parser.add_argument("--first-threshold", type=float, default=10)
@@ -29,9 +31,9 @@ def main():
     arguments = parser.parse_args()
 
     result = run(
-        arguments.output_directory, raw_path=arguments.raw, dataset=arguments.dataset,
+        arguments.output_directory, storage_root=arguments.storage_root, raw_path=arguments.raw, dataset=arguments.dataset,
         first_threshold=arguments.first_threshold, second_threshold=arguments.second_threshold,
-        gain=arguments.gain, report_format=arguments.report_format, on_progress=print,
+        gain=arguments.gain, report_format=arguments.report_format, on_progress=print, on_cleanup=show_cleanup,
     )
     show_summary("初回解析", result.first)
     show_summary("再解析", result.second)

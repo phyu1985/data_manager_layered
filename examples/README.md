@@ -2,14 +2,18 @@
 
 すべてプロジェクトのルートで実行します。Pythonの前に`.venv/Scripts/`等を付けるか、仮想環境を有効化してください。
 
+全30個のexampleについて、実行コマンド・主要クラス・確認範囲をまとめた[実行例とクラスの対応表](../docs/EXAMPLE_CLASS_MAP.md)も参照してください。クラス名から実行例を探す逆引き表を含みます。
+
 | コマンド | 見ることができる機能 | 出力先 |
 |---|---|---|
 | `python main.py outputs/demo` | 生データ→加工→保存→解析→再解析→CSV帳票 | 指定先の3データファイル |
 | `python -m View.end_to_end outputs/demo-jsonl --report-format jsonl` | 同じ処理からJSONL帳票 | 指定先 |
 | `python main.py outputs/demo-xlsx --report-format xlsx` | 同じ処理からExcel帳票 | 指定先 |
 | `python -m examples.extended_formats outputs/extended --pandas` | キーなしメタ・列名置換・KV・複数行・2表・位置依存入力・版変換・DataFrame | 指定先 |
+| `python -m examples.storage_locks` | 保存先の設定・単独入出力・共有編集・.lockの寿命と例外時の削除 | 一時領域。終了時に削除 |
 | `python -m examples.shared_editing outputs/shared` | 共有管理領域・通常編集・強制引継ぎ・失効後保存拒否 | 指定先 |
 | `python -m examples.versioned_files outputs/versioned-files` | YAMLの版別テンプレート・Rowsのmetaキャスト・属性8行 | 指定先 |
+| `python -m examples.retained_values outputs/retained-values` | 通常Object・現在V4・旧V2で維持項目を保存・再読込 | 入力見本を含む4ファイル |
 | `python -m examples.metadata` | CSVの空行・マーカー・固定件数とJSONLで共通のメタ入出力 | outputs/metadata |
 | `python -m examples.formats` | JSON/YAML/text/CSV/混在JSONL/dict/合成波形 | outputs/formats |
 | `python -m examples.application_services outputs/services` | 保存先とモデルを事前構成したservicesの使い方 | outputs/services |
@@ -51,3 +55,49 @@ config 0→Config.version→V1 JSONL→V0別名保存に絞った実行例は[�
 YAMLのルートlist、メタ付き一覧、V2/V3だけの版変換は[YAML Rowsの使い方](../docs/YAML_ROWS.md)を参照してください。実行例はexamples/yaml_rows.pyです。
 
 j.csvのNUMBER/COUNT二表と末尾Flagを扱い、V1の混在JSONLへ変換する例は[専用CSVと版変換](../docs/NUMBER_COUNT_CSV.md)を参照してください。
+
+
+## 保存先とロックの後始末を単体で確認する
+
+プロジェクトのルートから、ほかのサンプルの準備をせずに実行できます。依存ライブラリはルートREADMEの手順でインストールしてください。
+
+```powershell
+python -m examples.storage_locks
+```
+
+この例自身が小さな入力データを用意し、次の順序で結果を表示します。
+
+1. 入力JSONを読み、入力側に補助ファイルが増えないことを確認。
+2. 保存領域外でJSONLを保存・追記・再読し、処理後に.lockが残らないことを確認。
+3. sharedをデータ保存先として一度設定し、配下で同じ管理場所を使うことを確認。
+4. ロック中のapplication_control/guards内のファイル名、取得日時・ユーザー・端末・PID・取得ID・対象一覧・用途のJSONと、解放後に空になる様子を表示。
+5. 同一プロセス内の別Workspaceで二重編集の拒否と、別の解析への保存を確認。編集終了後に所有者情報を削除。
+6. 意図的な例外でも一時ガードが削除されることを確認。
+7. サンプルの残存ガードを作り、保存領域の利用開始時に削除。
+8. 清掃中も使用中のガードと編集者情報を保護。
+9. 終了時にも残存ガードを削除し、最後の配置を表示。
+
+最後に「残った.lockは0件、管理場所はshared直下の一か所です」と表示します。引数なしでは一時ディレクトリを使い、実行終了時にサンプル全体を削除します。
+
+実際の生成ファイルを確認する場合は、新規フォルダを指定します。
+
+```powershell
+python -m examples.storage_locks outputs/storage-locks-demo
+```
+
+指定したフォルダにはinput・standalone・sharedが残ります。shared内のstorage.jsonと空の管理フォルダは正常な状態です。既存フォルダは上書きしません。再実行時は別名の新規フォルダを指定してください。単独利用も確認する例なので、既存の保存領域の外に作成してください。
+
+コードは[storage_locks.py](storage_locks.py)、通常の設定・旧領域の移行手順は[共有編集](../docs/SHARED_EDITING.md)を参照してください。この例はローカルの動作確認であり、SMB・複数端末の実機検証ではありません。強制引継ぎは既存のshared_editing例で確認できます。
+
+既存の保存領域のガードだけを整理する保守コマンドは`python -m View.storage 保存先 --cleanup`です。使用中・権限不足・対象外は理由付きで残します。詳しくは[残存ガードの清掃](../docs/SHARED_EDITING.md#残存ガードの清掃)を参照してください。
+
+
+## HDF5の行一覧
+
+```powershell
+python -m examples.hdf5_rows outputs/hdf5-rows
+```
+
+[hdf5_rows.py](hdf5_rows.py)でdictの保存・BaseModelへの復元、メタattrs、Noneの保持、
+CSV V0⇔HDF5 V1のキャストを確認できます。h5pyが必要です。
+出力は4ファイルで、保存先は未作成のフォルダを指定します。[格納構造と制約](../docs/HDF5_ROWS.md)も参照してください。

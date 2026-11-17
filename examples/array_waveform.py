@@ -11,10 +11,10 @@ import numpy as np
 from pydantic import BaseModel
 
 from DataManager import (
-    ArrayDumpOptions, BinaryRepository, BinaryWaveformDocumentSerializer, BinaryWaveformSerializer,
+    ArrayDumpOptions, BinaryRepository, BinaryWaveformSerializer,
     NpzArraySerializer, Hdf5DumpOptions, Hdf5WaveformSerializer, SerializationError, VersionConverter,
     VersionedWaveformRepository, WaveformDocument, WaveformHeader, WaveformModelCodec,
-    WaveformObject, WaveformOptions, WaveformRepository,
+    WaveformOptions, WaveformRepository,
 )
 
 
@@ -104,17 +104,18 @@ def sample_versioned_waveforms(directory: Path):
     options = WaveformOptions(header_reader=read_header, header_writer=write_header)
     legacy = BinaryWaveformSerializer(options=options)
     data = np.arange(24, dtype=np.int16).reshape(6, 2, 2)
-    original = WaveformObject(
-        header={"sample_rate": 1000, "channels": [2, 5], "note": "keep"},
-        data=data, channel_order=[2, 5], path=directory / "source.bin",
-    )
-    source_bytes = legacy.dump(original)
-    original.path.write_bytes(source_bytes)
-    np.testing.assert_array_equal(legacy.loads(source_bytes).data, data)
+    original: dict[str, Any] = {
+        "version": 0, "metadata": {"sample_rate": 1000, "channels": [2, 5], "note": "keep"},
+        "data": data, "retained_values": {},
+    }
+    source = directory / "source.bin"
+    source_bytes = legacy.dumps(original)
+    source.write_bytes(source_bytes)
+    np.testing.assert_array_equal(legacy.loads(source_bytes)["data"], data)
     raw = BinaryRepository[dict[str, Any]](
         base_directory=directory,
         serializers_by_extension={
-            ".bin": BinaryWaveformDocumentSerializer(options=options),
+            ".bin": BinaryWaveformSerializer(options=options),
             ".h5": Hdf5WaveformSerializer(),
         },
     )
@@ -135,8 +136,8 @@ def sample_versioned_waveforms(directory: Path):
     exported = repository.load("export.bin")
     np.testing.assert_array_equal(exported.data, data)
     assert exported.metadata == document.metadata
-    assert legacy.load_file(directory / "export.bin").header["note"] == "keep"
-    assert original.path.read_bytes() == source_bytes
+    assert legacy.load_file(directory / "export.bin")["metadata"]["note"] == "keep"
+    assert source.read_bytes() == source_bytes
 
     fractional = WaveformDocument(metadata=restored.metadata, data=restored.data.astype(float) + 0.5, retained_values=restored.retained_values)
     try:
@@ -194,10 +195,12 @@ def sample_binary_options(directory: Path):
             serializer = BinaryWaveformSerializer(options=WaveformOptions(
                 header_reader=read_header, header_writer=write_header, signed=signed, endianness=endianness,
             ))
-            value = WaveformObject(header={}, data=array, channel_order=[1, 3], path=directory / "unused.bin")
-            np.testing.assert_array_equal(serializer.loads(serializer.dumps(value)).data, array)
-            empty = value.model_copy(update={"data": np.zeros((0, 2, 2), dtype=dtype)})
-            assert serializer.loads(serializer.dumps(empty)).data.shape == (0, 2, 2)
+            value: dict[str, Any] = {
+                "version": 0, "metadata": {"channels": [1, 3]}, "data": array, "retained_values": {},
+            }
+            np.testing.assert_array_equal(serializer.loads(serializer.dumps(value))["data"], array)
+            empty = {**value, "data": np.zeros((0, 2, 2), dtype=dtype)}
+            assert serializer.loads(serializer.dumps(empty))["data"].shape == (0, 2, 2)
 
 
 def sample_injected_encryption(directory: Path):
@@ -214,9 +217,8 @@ def sample_injected_encryption(directory: Path):
     options = WaveformOptions(
         header_reader=read_header, header_writer=write_header, decryptor=decrypt, encryptor=transform,
     )
-    value = WaveformObject(
-        header={}, data=np.arange(4, dtype=np.int16).reshape(1, 2, 2),
-        channel_order=[1, 3], path=directory / "encrypted.shn",
+    value = WaveformDocument(
+        metadata={"channels": [1, 3]}, data=np.arange(4, dtype=np.int16).reshape(1, 2, 2),
     )
     repository = WaveformRepository(base_directory=directory, options=options)
     repository.save("encrypted.shn", value)

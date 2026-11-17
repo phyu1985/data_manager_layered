@@ -34,6 +34,8 @@ def test_object_formats_restore_real_nested_models(tmp_path, extension):
     restored = repository.load(f"settings.{extension}")
     assert restored == value
     assert type(restored.details) is Details
+    assert not list(tmp_path.rglob("*.lock"))
+    assert not list(tmp_path.rglob(".data_manager_locks"))
 
 
 @pytest.mark.parametrize("extension", ["json", "yaml", "txt"])
@@ -113,9 +115,14 @@ def test_invalid_yaml_save_preserves_original(tmp_path):
     assert path.read_bytes() == original
 
 
-def test_yaml_dictionary_does_not_return_editing_nodes(tmp_path):
+def test_yaml_dictionary_does_not_return_editing_nodes(tmp_path, monkeypatch):
     (tmp_path / "data.yaml").write_text('a:\n  b: [1, 2]\n')
+    def unexpected_guard(*args, **kwargs):
+        pytest.fail("入力の読取りで管理ファイルを作成してはいけません")
+
+    monkeypatch.setattr("DataManager.file_io.temporary_lock", unexpected_guard)
     value = ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path).load("data.yaml")
+    assert {path.name for path in tmp_path.iterdir()} == {"data.yaml"}
     assert type(value) is dict and type(value["a"]) is dict and type(value["a"]["b"]) is list
 
 

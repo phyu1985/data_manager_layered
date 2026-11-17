@@ -9,20 +9,23 @@ from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
 import os
 from pathlib import Path
-from typing import Any, Generic, Protocol, overload, runtime_checkable
+from typing import Any, Protocol, cast, overload, runtime_checkable
 
+import portalocker
 from pydantic import ValidationError
+from typing_extensions import Generic, TypeVar
 
 from DataManager.documents import MetadataValue, RowsDocument
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.file_io import CommitGuard, lock_file, read_last_nonblank_line, resolve_file_path, validate_lock_timeout, write_file_atomically
-from DataManager.model_conversion import ModelBinding, ModelValue
+from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
 from DataManager.serializers.csv import CsvSerializer
 from DataManager.serializers.kv import KvSerializer
 from DataManager.serializers.json import JsonSerializer
 from DataManager.serializers.jsonl import JsonlSerializer
 from DataManager.serializers.yaml import YamlSerializer
 from DataManager.serializers.yaml_rows import YamlRowsSerializer
+from DataManager.serializers.hdf5_rows import Hdf5RowsSerializer
 
 
 class ObjectSerializer(Protocol):
@@ -59,40 +62,39 @@ class ExactObjectSerializer(Protocol):
         ...
 
 
-class RowsSerializer(Protocol):
+SerializedValue = TypeVar("SerializedValue", str, bytes, default=str)
+
+
+class RowsSerializer(Protocol[SerializedValue]):
     """ 一覧の全件保存・読み込みを形式に依存せず呼び出すための契約。
 
+    一覧とメタ付き文書の両方を契約に含める。メタのない形式は空dictを返す。
+    空でないメタを保存できない形式は、捨てずにエラーを返す。
     メタ情報や行ごとの型判別はSerializerが扱い、Repositoryはその仕様を組み立てない。
     JSONLへの追記は、この共通契約とは別にJsonlSerializerの操作を使う。
     """
 
     @property
-    def encoding(self) -> str:
+    def encoding(self) -> str | None:
         ...
 
     def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         ...
 
-    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> SerializedValue:
         ...
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def loads(self, serialized_text: SerializedValue, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         ...
-
-
-@runtime_checkable
-class RowsDocumentSerializer(Protocol):
-    """ メタ付き一覧を扱うSerializerの追加契約。ファイル操作はRepositoryが担当する。
-    """
 
     def dumps_document(
         self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *,
         metadata: dict[str, Any],
-    ) -> str:
+    ) -> SerializedValue:
         ...
 
     def loads_document(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+        self, serialized_text: SerializedValue, model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         ...
 
@@ -160,7 +162,7 @@ class ObjectRepository(Generic[ModelValue]):
         target_path, serializer = self._resolve_path_and_serializer(path)
 
         # 対象ファイルをロックし、復元に使うテキストを読み込む。
-        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds):
+        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds, read_only=True):
             serialized_text = target_path.read_bytes().decode(serializer.encoding)
 
         # 読み取った内容は固定されているため、時間のかかる解析・検証はロック解放後に行う。
@@ -182,7 +184,7 @@ class ObjectRepository(Generic[ModelValue]):
             raise ConfigurationError("テンプレートと保存先には別のパスを指定してください")
 
         # テンプレートのロックを先に解放し、保存先との相互ロックを作らない。
-        with lock_file(template_path, timeout_seconds=self._lock_timeout_seconds):
+        with lock_file(template_path, timeout_seconds=self._lock_timeout_seconds, read_only=True):
             return template_path.read_bytes().decode(encoding)
 
     def save(
@@ -245,35 +247,46 @@ class ObjectRepository(Generic[ModelValue]):
             write_file_atomically(target_path, serialized_content, commit_guard=self._commit_guard)
 
 
-class RowsRepository(Generic[ModelValue]):
+# 既存の[Row]表記を保ち、メタ型を指定しない場合はdictを使う。
+RepositoryMetadata = TypeVar("RepositoryMetadata", bound=SerializableValue, default=dict[str, Any])
+
+
+class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
     """ 指定型の一覧を読み書きし、行の解釈はSerializerへ委譲する。
 
+    modelは行型、metadata_modelはload_documentの既定メタ型を固定する。
     全件保存はアトミック置換、JSONL追記は排他中の直接書込み。
     追記の途中停止では末尾が不完全になる場合がある。
     """
 
     def __init__(
         self, *, model: type[ModelValue] | tuple[type[ModelValue], ...], base_directory: Path,
-        serializers_by_extension: Mapping[str, RowsSerializer] | None = None,
+        metadata_model: type[RepositoryMetadata] | None = None,
+        serializers_by_extension: Mapping[str, RowsSerializer[Any]] | None = None,
         lock_timeout_seconds: float = 10, commit_guard: CommitGuard | None = None,
     ):
-        """ 使用可能なモデル、保存先の基準、形式別Serializerを固定する。
+        """ 行とメタの復元型、保存先、形式別Serializerを固定する。
         """
         validate_lock_timeout(lock_timeout_seconds)
 
         self._model_binding = ModelBinding(model)
+        # メタ型も生成時に固定する。省略時は従来のdictで受け取り、呼出ごとの型指定も許す。
+        self._metadata_binding: ModelBinding[RepositoryMetadata] = ModelBinding(
+            metadata_model if metadata_model is not None else cast(type[RepositoryMetadata], dict),
+        )
         self._base_directory = base_directory.resolve()
         self._lock_timeout_seconds = lock_timeout_seconds
         self._commit_guard = commit_guard
 
         # 呼び出し元の対応表が変更されても、登録済みの形式が変わらないようコピーする。
-        self._serializers_by_extension: dict[str, RowsSerializer] = (
+        self._serializers_by_extension: dict[str, RowsSerializer[Any]] = (
             dict(serializers_by_extension)
             if serializers_by_extension is not None
             else {
                 ".jsonl": JsonlSerializer(),
                 **({
                     ".csv": CsvSerializer(), ".yaml": YamlRowsSerializer(), ".yml": YamlRowsSerializer(),
+                    ".h5": Hdf5RowsSerializer(), ".hdf5": Hdf5RowsSerializer(),
                 } if self._model_binding.data_mode != "mixed" else {}),
             }
         )
@@ -282,7 +295,7 @@ class RowsRepository(Generic[ModelValue]):
         for serializer in self._serializers_by_extension.values():
             serializer.validate_model_configuration(self._model_binding)
 
-    def with_jsonl_models(self, model_names: Sequence[str]) -> RowsRepository[ModelValue]:
+    def with_jsonl_models(self, model_names: Sequence[str]) -> RowsRepository[ModelValue, RepositoryMetadata]:
         """ 版変換前のdict用JSONLへ型名を接続し、元のRepositoryを変えずに返す。
         """
         if self._model_binding.data_mode != "dict":
@@ -293,11 +306,12 @@ class RowsRepository(Generic[ModelValue]):
         }
         return RowsRepository(
             model=self._model_binding.model_classes, base_directory=self._base_directory,
+            metadata_model=self._metadata_binding.model_classes[0],
             serializers_by_extension=serializers, lock_timeout_seconds=self._lock_timeout_seconds,
             commit_guard=self._commit_guard,
         )
 
-    def _resolve_path_and_serializer(self, path: str | Path) -> tuple[Path, RowsSerializer]:
+    def _resolve_path_and_serializer(self, path: str | Path) -> tuple[Path, RowsSerializer[Any]]:
         """ 基準ディレクトリと拡張子から、保存先と変換担当を決める。
         """
         target_path = resolve_file_path(self._base_directory, path)
@@ -308,15 +322,35 @@ class RowsRepository(Generic[ModelValue]):
 
         return target_path, serializer
 
+    def _read_content(self, path: Path, serializer: RowsSerializer[Any]) -> str | bytes:
+        """ ロック下で読んだ内容を、形式が要求するstrまたはbytesへ揃える。
+        """
+        with lock_file(path, timeout_seconds=self._lock_timeout_seconds, read_only=True):
+            content = path.read_bytes()
+        return content.decode(serializer.encoding) if serializer.encoding is not None else content
+
+    def _write_content(
+        self, path: Path, serializer: RowsSerializer[Any], content: str | bytes, *, overwrite: bool,
+    ):
+        """ テキストだけをencodeし、全形式を同じ排他・アトミック保存へ渡す。
+        """
+        if isinstance(content, str):
+            if serializer.encoding is None:
+                raise ConfigurationError("文字列を返すSerializerにはencodingが必要です")
+            content = content.encode(serializer.encoding)
+        with lock_file(path, timeout_seconds=self._lock_timeout_seconds):
+            if path.exists() and not overwrite:
+                raise FileExistsError(f"上書きは明示的な許可が必要です: {path}")
+            write_file_atomically(path, content, commit_guard=self._commit_guard)
+
     def load(self, path: str | Path) -> list[ModelValue]:
         """ 一覧ファイルを読み、指定モデルまたはdictのリストへ復元する。
         """
         # パスと形式を先に確定し、この後は同じSerializerで文字コードと復元を揃える。
         target_path, serializer = self._resolve_path_and_serializer(path)
 
-        # 対象ファイルをロックし、復元に使うテキストを読み込む。
-        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds):
-            serialized_text = target_path.read_bytes().decode(serializer.encoding)
+        # テキストだけをdecodeし、HDF5などのバイナリはbytesのまま渡す。
+        serialized_text = self._read_content(target_path, serializer)
 
         # 読み取った内容は固定されているため、時間のかかる解析・検証はロック解放後に行う。
         return serializer.loads(serialized_text, self._model_binding)
@@ -327,13 +361,9 @@ class RowsRepository(Generic[ModelValue]):
         target_path, serializer = self._resolve_path_and_serializer(path)
 
         # 現在の形式は既存内容を参照しない。変換エラーでは保存先へ触れないよう先に済ませる。
-        serialized_content = serializer.dumps(rows, self._model_binding).encode(serializer.encoding)
+        serialized_content = serializer.dumps(rows, self._model_binding)
 
-        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds):
-            if target_path.exists() and not overwrite:
-                raise FileExistsError(f"上書きは明示的な許可が必要です: {target_path}")
-
-            write_file_atomically(target_path, serialized_content, commit_guard=self._commit_guard)
+        self._write_content(target_path, serializer, serialized_content, overwrite=overwrite)
 
     @overload
     def load_document(
@@ -342,34 +372,29 @@ class RowsRepository(Generic[ModelValue]):
         ...
 
     @overload
-    def load_document(self, path: str | Path) -> RowsDocument[dict[str, Any], ModelValue]:
+    def load_document(self, path: str | Path) -> RowsDocument[RepositoryMetadata, ModelValue]:
         ...
 
     def load_document(
         self, path: str | Path, *, metadata_model: type[MetadataValue] | None = None,
-    ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[dict[str, Any], ModelValue]:
-        """ メタと本文を同じ読込結果から返す。指定時だけメタもモデルとして検証する。
+    ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[RepositoryMetadata, ModelValue]:
+        """ メタと本文を一度に読み、構築時のメタ型へ復元する。呼出時の指定はその回だけ優先。
         """
         target_path, serializer = self._resolve_path_and_serializer(path)
-        if not isinstance(serializer, RowsDocumentSerializer):
-            raise ConfigurationError("このSerializerはメタ付き文書の入出力に対応していません")
-
-        # 対象ファイルをロックし、復元に使うテキストを読み込む。
-        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds):
-            serialized_text = target_path.read_bytes().decode(serializer.encoding)
+        # テキストだけをdecodeし、HDF5などのバイナリはbytesのまま渡す。
+        serialized_text = self._read_content(target_path, serializer)
 
         # メタと本文を別々に読み直すと、途中の更新により異なる版の値が混ざってしまう。
         document = serializer.loads_document(serialized_text, self._model_binding)
-        if metadata_model is None:
-            return document
-
-        # 本文の復元は完了している。指定がある場合だけmetaもモデルで検証する。
+        # 本文の復元は完了している。構築済みの型か、今回指定した型でメタを検証する。
         try:
-            metadata = ModelBinding(metadata_model).restore_value(document.metadata)
+            if metadata_model is None:
+                return RowsDocument(
+                    metadata=self._metadata_binding.restore_value(document.metadata), rows=document.rows,
+                )
+            return RowsDocument(metadata=ModelBinding(metadata_model).restore_value(document.metadata), rows=document.rows)
         except (ValidationError, SerializationError) as error:
             raise SerializationError(f"メタ情報のモデル検証に失敗しました: {error}") from error
-
-        return RowsDocument(metadata=metadata, rows=document.rows)
 
     def save_document(
         self, path: str | Path, document: RowsDocument[MetadataValue, ModelValue], *,
@@ -378,19 +403,12 @@ class RowsRepository(Generic[ModelValue]):
         """ メタと本文を一体で保存する。変換失敗時には既存ファイルへ触れない。
         """
         target_path, serializer = self._resolve_path_and_serializer(path)
-        if not isinstance(serializer, RowsDocumentSerializer):
-            raise ConfigurationError("このSerializerはメタ付き文書の入出力に対応していません")
-
         # 本文と同じ変換担当へ委譲し、Repositoryにdictとモデルの分岐を増やさない。
         metadata = ModelBinding(type(document.metadata)).to_dict(document.metadata, by_alias=metadata_by_alias)
         serialized_content = serializer.dumps_document(
             document.rows, self._model_binding, metadata=metadata,
-        ).encode(serializer.encoding)
-
-        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds):
-            if target_path.exists() and not overwrite:
-                raise FileExistsError(f"上書きは明示的な許可が必要です: {target_path}")
-            write_file_atomically(target_path, serialized_content, commit_guard=self._commit_guard)
+        )
+        self._write_content(target_path, serializer, serialized_content, overwrite=overwrite)
 
     def append_jsonl(self, path: str | Path, rows: Iterable[ModelValue]):
         """ 既存のJSONLへ、指定型の行を末尾追加する。
@@ -413,7 +431,7 @@ class RowsRepository(Generic[ModelValue]):
         serialized_metadata_line = serializer.serialize_metadata_line(self._model_binding).encode(serializer.encoding)
 
         # 存在判定から書き込みまで同じロックを保持し、同時作成による上書きを防ぐ。
-        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds):
+        with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds, purpose="append"):
             # 新規ファイルはメタと本文を一体で保存し、メタだけの作成途中を見せない。
             if not target_path.exists():
                 write_file_atomically(
@@ -429,11 +447,14 @@ class RowsRepository(Generic[ModelValue]):
             with self._commit_guard(target_path) if self._commit_guard is not None else nullcontext():
                 self._append_bytes(target_path, serialized_data_lines, needs_separator_newline)
 
-    @staticmethod
-    def _append_bytes(target_path: Path, serialized_data_lines: bytes, needs_separator_newline: bool):
+    def _append_bytes(self, target_path: Path, serialized_data_lines: bytes, needs_separator_newline: bool):
         """ 所有権を確保した区間内でのみ追記する。I/O中の強制割込はしない。
         """
-        with target_path.open("ab") as stream:
+        # 領域外の読取側とも同期する。保存先のガードは呼出側が先に確保している。
+        with portalocker.Lock(
+            str(target_path), mode="ab", timeout=self._lock_timeout_seconds,
+            flags=portalocker.LOCK_EX | portalocker.LOCK_NB, raise_on_release_error=True,
+        ) as stream:
             separator_newline = b"\n" if needs_separator_newline else b""
             stream.write(separator_newline + serialized_data_lines)
             stream.flush()
@@ -495,33 +516,4 @@ class RowsFileRepository(Protocol[ModelValue]):
         overwrite: bool = False, metadata_by_alias: bool = False,
     ):
         ...
-
-
-class RowsDocumentRepository(Generic[MetadataValue, ModelValue]):
-    """ メタの復元型を構成時に固定し、通常のload/save契約へ合わせるアダプター。
-
-    メタ付きファイルを扱うFileServiceも、利用側でload_documentへ切り替える必要がない。
-    実際の文法、ファイル排他、モデルの検証は元のRepositoryへ委譲する。
-    """
-
-    def __init__(
-        self, *, repository: RowsFileRepository[ModelValue], metadata_model: type[MetadataValue],
-        metadata_by_alias: bool = False,
-    ):
-        self._repository = repository
-        self._metadata_binding = ModelBinding(metadata_model)
-        self._metadata_by_alias = metadata_by_alias
-
-    def load(self, path: str | Path) -> RowsDocument[MetadataValue, ModelValue]:
-        return self._repository.load_document(path, metadata_model=self._metadata_binding.model_classes[0])
-
-    def save(self, path: str | Path, value: RowsDocument[MetadataValue, ModelValue], *, overwrite: bool = False):
-        # 構成したメタ型を確認し、値はモデルのまま保存担当へ渡す。
-        # 別名への変換をここで先取りせず、Repositoryの保存方針へ一度だけ適用する。
-        if type(value.metadata) is not self._metadata_binding.model_classes[0]:
-            raise SerializationError("構成した型と異なるメタ情報は保存できません")
-        self._repository.save_document(
-            path, value, overwrite=overwrite, metadata_by_alias=self._metadata_by_alias,
-        )
-
 

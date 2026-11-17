@@ -28,10 +28,15 @@ def _add_values(metadata: dict[str, Any], values: dict[str, str], *, empty_as_no
 def _field_value(text: str, field: CsvHeaderField) -> str:
     """ 項目のラベルと区切りを外し、値だけの項目はCSVセルのまま保持する。
     """
+    # 接頭辞は書式として外し、メタのキーへ混ぜない。値だけの項目は空白を保持する。
+    if field.separator is not None:
+        text = text.strip()
+    if not text.startswith(field.prefix):
+        raise SerializationError(f"ヘッダ{field.name}: 接頭辞が一致しません")
+    text = text[len(field.prefix):]
     if field.separator is None:
         return text
 
-    text = text.strip()
     if not text.startswith(field.name):
         raise SerializationError(f"ヘッダ{field.name}: 項目名が一致しません")
     value = text[len(field.name):]
@@ -192,7 +197,7 @@ def _dump_fields(metadata: dict[str, Any], options: CsvHeaderOptions, delimiter:
                 value = json.dumps(value, ensure_ascii=False)
             joiner = " " if field.separator == " " else field.separator + (" " if field.separator else "")
             value = field.name + joiner + value
-        writer.writerow([value])
+        writer.writerow([field.prefix + value])
     return output.getvalue()
 
 

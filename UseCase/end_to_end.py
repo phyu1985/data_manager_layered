@@ -13,6 +13,7 @@ from Domain.analysis import analyze_readings
 from Domain.reporting import ReportFormat, build_report_rows
 from Domain.results import DemoResult, ReviewSummary as ReviewSummary
 from UseCase.analysis import AnalysisWorkspace, apply_analysis_result
+from UseCase.storage import LockCleanupReport, storage_session
 
 DEFAULT_RAW = Path(__file__).resolve().parents[1] / "sample_data" / "raw_readings.csv"
 
@@ -38,9 +39,10 @@ def select_analysis(candidates: Sequence[Path], name: str) -> Path:
 
 
 def run(
-    output_directory: Path, *, raw_path: Path = DEFAULT_RAW, dataset: str = "sample01",
+    output_directory: Path, *, storage_root: Path | None = None, raw_path: Path = DEFAULT_RAW, dataset: str = "sample01",
     first_threshold: float = 10, second_threshold: float = 18, gain: float = 1,
     report_format: ReportFormat = "csv", on_progress: Callable[[str], None] | None = None,
+    on_cleanup: Callable[[str, LockCleanupReport], None] | None = None,
 ) -> DemoResult:
     """ 新しい保存先で全工程を実行し、帳票は指定形式の一つだけを出力する。
     """
@@ -58,6 +60,12 @@ def run(
     if not isfinite(second_threshold):
         raise ValueError("再解析のしきい値は有限値が必要です")
 
+    if storage_root is not None:
+        output = output_directory.resolve()
+        root = storage_root.resolve()
+        if output == root or not output.is_relative_to(root):
+            raise ValueError("出力先は選択したデータ保存先の配下の新規フォルダに指定してください")
+
     # 1. Repositoryで実ファイルを読み、処理に必要な値をPresetsへ集める。
     raw = read_raw(raw_path)
     notify(f"生データ読取: {raw_path.resolve()}（{len(raw)}件）")
@@ -68,41 +76,43 @@ def run(
     notify(f"加工: 先頭値={processing.raw_values[0]:g}を基準に、倍率={gain:g}で補正")
 
     # 2. 加工済みの設定と測定を一式で新規保存する。
+    if storage_root is not None:
+        Storage.select(storage_root)
     output_directory.mkdir(parents=True, exist_ok=False)
-    if Storage.find(output_directory) is None:
-        Storage.initialize(output_directory)
-    data_directory = output_directory / "datasets"
-    analysis = AnalysisWorkspace(data_directory / dataset)
-    analysis.save_initial(processed)
-    notify(f"加工済み保存: {analysis.directory}")
+    storage = Storage.find(output_directory) or Storage.select(output_directory)
+    with storage_session(storage, on_cleanup=on_cleanup):
+        data_directory = output_directory / "datasets"
+        analysis = AnalysisWorkspace(data_directory / dataset)
+        analysis.save_initial(processed)
+        notify(f"加工済み保存: {analysis.directory}")
 
-    # 3. 保存フォルダを列挙して選ぶ。選択後はメモリ上のprocessedを流用せず再読する。
-    candidates = list_analyses(data_directory)
-    notify("解析候補: " + ", ".join(path.name for path in candidates))
-    selected = select_analysis(candidates, dataset)
-    analysis = AnalysisWorkspace(selected)
+        # 3. 保存フォルダを列挙して選ぶ。選択後はメモリ上のprocessedを流用せず再読する。
+        candidates = list_analyses(data_directory)
+        notify("解析候補: " + ", ".join(path.name for path in candidates))
+        selected = select_analysis(candidates, dataset)
+        analysis = AnalysisWorkspace(selected)
 
-    # 4. 計算結果を明示的に反映し、変更した測定JSONLだけを保存する。
-    with analysis.edit() as presets:
-        first_result = analyze_readings(presets)
-        apply_analysis_result(presets, first_result)
-        analysis.save_measurements(presets, overwrite=True)
-    notify("初回解析を保存しました")
+        # 4. 計算結果を明示的に反映し、変更した測定JSONLだけを保存する。
+        with analysis.edit() as presets:
+            first_result = analyze_readings(presets)
+            apply_analysis_result(presets, first_result)
+            analysis.save_measurements(presets, overwrite=True)
+        notify("初回解析を保存しました")
 
-    # 5. 一度閉じて、保存済みデータから再解析する。今回は条件も変えたので両方を更新する。
-    with analysis.edit() as presets:
-        presets.threshold = second_threshold
-        second_result = analyze_readings(presets)
-        apply_analysis_result(presets, second_result)
-        analysis.save_settings(presets, overwrite=True)
-        analysis.save_measurements(presets, overwrite=True)
-    notify("再解析を保存しました")
+        # 5. 一度閉じて、保存済みデータから再解析する。今回は条件も変えたので両方を更新する。
+        with analysis.edit() as presets:
+            presets.threshold = second_threshold
+            second_result = analyze_readings(presets)
+            apply_analysis_result(presets, second_result)
+            analysis.save_settings(presets, overwrite=True)
+            analysis.save_measurements(presets, overwrite=True)
+        notify("再解析を保存しました")
 
-    # 6. 再読した最新状態から明細を作る。Excel等の出力処理へ解析ロジックを持ち込まない。
-    rows = build_report_rows([analysis.load()])
-    report_path = output_directory / f"report.{report_format}"
-    reports = ReportRepository(output_directory)
-    reports.save(report_path.resolve(), rows)
-    notify(f"帳票: {report_path.resolve()}")
+        # 6. 再読した最新状態から明細を作る。Excel等の出力処理へ解析ロジックを持ち込まない。
+        rows = build_report_rows([analysis.load()])
+        report_path = output_directory / f"report.{report_format}"
+        reports = ReportRepository(output_directory)
+        reports.save(report_path.resolve(), rows)
+        notify(f"帳票: {report_path.resolve()}")
 
-    return DemoResult(analysis.directory, report_path.resolve(), first_result.summary, second_result.summary)
+        return DemoResult(analysis.directory, report_path.resolve(), first_result.summary, second_result.summary)

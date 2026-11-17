@@ -104,7 +104,7 @@ document.metadata["device"] = "A002"
 repository.save_document("export.blocks", document)
 ```
 
-型付きmetaは`load_document(..., metadata_model=CaptureMetadata)`を使います。FileServiceで扱うなら`RowsDocumentRepository(repository=repository, metadata_model=CaptureMetadata)`を接続します。`load()`は行だけを返すので、追加ヘッダを保存したい場合は文書APIを使ってください。設定なしの既存ブロック形式にmetaを勝手に追加しません。
+型付きmetaは構築時の`metadata_model=CaptureMetadata`で固定できます。呼出時の`load_document(..., metadata_model=CaptureMetadata)`も使えます。`load()`は行だけを返すので、追加ヘッダを保存したい場合は文書APIを使ってください。設定なしの既存ブロック形式にmetaを勝手に追加しません。
 
 ## VersionedRowsのmodels
 
@@ -126,3 +126,24 @@ for_models / RowsModelCodecの接続時に元の構成がmodels=[]を許可し�
 
 
 CSV設定の全項目・条件とa〜gの例は[CSV設定ガイド](CSV_OPTIONS.md)を参照してください。
+
+
+## retained_valuesの保存だけを確認する
+
+[examples/retained_values.py](../examples/retained_values.py)で、通常のObjectRepositoryと版付き保存を分けて確認できます。
+
+```powershell
+python -m examples.retained_values outputs/retained-values
+```
+
+| 出力 | 確認する項目 |
+|---|---|
+| plain/settings.yaml | 保存モデルのretained_values。0・False・Noneも保持 |
+| versioned/source_v2.json | 編集しない旧入力。operator_noteと廃止するdraft_flag |
+| versioned/current_v4.yaml | codecでretained_valuesへ移したoperator_note。末尾へ空行を挟んで配置 |
+| versioned/export_v2.yaml | downcastでoperator_noteを旧版の直下キーへ戻す |
+
+通常のObjectRepositoryでは、SavedSettingsにretained_valuesを明示しています。
+版付きの例では既存のcreate_settings_repositoryを使い、codecとcastで維持項目を受け渡します。
+保存・再読込・旧入力の不変・廃止項目の除外をassertで確認し、画面にも値と保存先を表示します。
+見本は[sample_outputs/retained_values](../sample_outputs/retained_values)です。

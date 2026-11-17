@@ -37,17 +37,18 @@ def test_waveform_restores_declared_dtype_and_shape(tmp_path, endianness, signed
     repository = WaveformRepository(base_directory=tmp_path, options=WaveformOptions(header_reader=read_test_header))
     restored = repository.load("wave.bin")
     np.testing.assert_array_equal(restored.data, original)
-    assert restored.channel_order == [2, 5] and restored.path == (tmp_path / "wave.bin").resolve()
+    assert restored.metadata["channels"] == [2, 5]
     assert restored.data.dtype == original.dtype and restored.data.flags.writeable
     np.testing.assert_array_equal(repository.peek("wave.bin"), original[:1])
 
 
 def test_waveform_does_not_guess_utf8_boundary():
     data = make_test_file({"channel_mask": 0b101, "samples": 1}, b"\x00" * 8)
-    value = BinaryWaveformSerializer(options=WaveformOptions(header_reader=read_test_header)).load(data)
-    assert value.data.shape == (1, 2, 2) and value.channel_order == [0, 2]
+    value = BinaryWaveformSerializer(options=WaveformOptions(header_reader=read_test_header)).loads(data)
+    assert value["version"] == 0 and value["data"].shape == (1, 2, 2)
+    assert value["metadata"]["channels"] == [0, 2]
     with pytest.raises(ConfigurationError, match="header_reader"):
-        BinaryWaveformSerializer().load(data)
+        BinaryWaveformSerializer().loads(data)
 
 
 def test_peek_reads_only_the_first_sample(tmp_path):
@@ -72,7 +73,7 @@ def test_shn_injects_decryptor_and_closes_its_stream(tmp_path):
     decrypted = BytesIO(data)
     options = WaveformOptions(header_reader=read_test_header, decryptor=lambda source: decrypted)
     value = WaveformRepository(base_directory=tmp_path, options=options).load("wave.shn")
-    assert value.channel_order == [1, 3] and decrypted.closed
+    assert value.metadata["channels"] == [1, 3] and decrypted.closed
     with pytest.raises(WaveformDecryptError):
         WaveformRepository(
             base_directory=tmp_path, options=replace(options, decryptor=None),
@@ -91,14 +92,14 @@ def test_shn_injects_decryptor_and_closes_its_stream(tmp_path):
 ])
 def test_invalid_waveform_shape_is_not_truncated(header, body):
     with pytest.raises(WaveformFormatError):
-        BinaryWaveformSerializer(options=WaveformOptions(header_reader=read_test_header)).load(make_test_file(header, body))
+        BinaryWaveformSerializer(options=WaveformOptions(header_reader=read_test_header)).loads(make_test_file(header, body))
 
 
 @pytest.mark.parametrize("offset", [-1, 999, True])
 def test_invalid_offsets_are_rejected(offset):
     options = WaveformOptions(header_reader=lambda stream: WaveformHeader(values={"channels": [0]}, data_offset=offset))
     with pytest.raises(WaveformFormatError):
-        BinaryWaveformSerializer(options=options).load(b"\x00" * 4)
+        BinaryWaveformSerializer(options=options).loads(b"\x00" * 4)
 
 
 def test_explicit_zero_samples_can_be_loaded_but_not_peeked(tmp_path):

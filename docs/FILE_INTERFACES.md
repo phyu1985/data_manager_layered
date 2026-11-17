@@ -51,28 +51,24 @@ measurements = FileService(
 
 汎用の基本窓口は、型を持つ小さなProtocolでRepositoryへ委譲します。実装の基底クラスや、メソッド名を実行時に探す仕組みは要求しません。FileServiceはSerializerのオプションや版の既定値を複製しません。
 
-## メタ付きもload/save
+## メタ付き文書はRepositoryへ直接渡す
 
 ```python
-from DataManager import FileService, RowsDocumentRepository, RowsRepository
+from DataManager import RowsRepository
 from examples.metadata import FileMetadata, Measurement
 
-document_file = FileService(
-    repository=RowsDocumentRepository(
-        repository=RowsRepository(model=Measurement, base_directory=directory),
-        metadata_model=FileMetadata,
-    ),
-    path="measurements.jsonl",
+repository = RowsRepository(
+    model=Measurement, metadata_model=FileMetadata, base_directory=directory,
 )
-document = document_file.load()
+document = repository.load_document("measurements.jsonl")
 document.metadata.version
-document.rows
-document_file.save_as("measurements-copy.jsonl", document)
+repository.save_document("measurements-copy.jsonl", document)
 ```
 
-メタの復元型を構成時に決めるため、利用側で毎回load_documentへ呼び分けたり、metadata_modelを指定し直したりする必要がありません。RowsDocumentRepositoryは既存のload_document/save_documentへ委譲する小さなアダプターです。Repositoryを直接使うload_document / save_documentも通常・版付きで同じ呼び方です。版付きRowsのload / saveは行一覧を扱います。[移行方法](INTERFACE_CONSISTENCY.md)を参照してください。
-
-版付きObjectとRowsの組立方法も、repository / converter / codecへ揃えています。[共通構成](VERSIONED_CODECS.md)を参照してください。
+RowsDocumentRepositoryは廃止しました。メタ型は構築時に指定できるため、文書の型推論のためのラップは不要です。
+行だけのload / saveと、メタを含むload_document / save_documentを使い分けます。
+版付きRowsも同じ呼び方です。既存のcodecへ現在メタ型を指定します。
+詳細は[メタ情報](METADATA.md)と[整合性と移行](INTERFACE_CONSISTENCY.md)を参照してください。
 
 ## 版変換も同じ窓口
 

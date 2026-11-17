@@ -8,9 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from DataManager import (
-    RowsDocumentRepository,
-    BlockRow, BlockRowsOptions, BlockRowsSerializer, CsvHeaderField, CsvHeaderOptions,
-    FileService, JsonlSerializer, RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
+    BlockRow, BlockRowsOptions, BlockRowsSerializer, CsvHeaderField, CsvHeaderOptions, JsonlSerializer,
+    RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
 )
 
 
@@ -79,10 +78,10 @@ def sample_single_model(directory: Path):
 
     document = repository.load_document("source.blocks")
     assert document == RowsDocument(CaptureMetadata(version=1, instrument="A001"), [Reading(time=0, value=1.2)])
-    FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=CaptureMetadata), path="current.jsonl").save(document)
-    legacy = FileService(repository=RowsDocumentRepository(repository=repository.for_version(0), metadata_model=CaptureMetadata), path="export.blocks")
-    legacy.save(document)
-    assert legacy.load() == document
+    repository.save_document('current.jsonl', document)
+    legacy = repository.for_version(0)
+    legacy.save_document('export.blocks', document)
+    assert legacy.load_document('export.blocks', metadata_model=CaptureMetadata) == document
     assert repository.load_document("current.jsonl") == document
     assert raw.load_document("export.blocks").metadata == {"ver": "0", "device": "A001"}
     header = json.loads((directory / "current.jsonl").read_text(encoding="utf-8").splitlines()[0])

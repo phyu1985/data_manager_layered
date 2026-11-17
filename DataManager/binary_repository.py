@@ -70,7 +70,7 @@ class BinaryRepository(Generic[Value]):
         """ ファイルを読み、Serializerで値へ復元する。
         """
         target, serializer = self._resolve(path)
-        with lock_file(target, timeout_seconds=self._timeout):
+        with lock_file(target, timeout_seconds=self._timeout, read_only=True):
             # 復号に拡張子が必要な形式は、パスを失わず読取担当へ渡す。
             if isinstance(serializer, FileBinaryReader):
                 return cast(FileBinaryReader[Value], serializer).load_file(target)

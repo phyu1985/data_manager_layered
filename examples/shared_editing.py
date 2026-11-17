@@ -12,7 +12,8 @@ def run(root: Path):
     """ ローカルでの動作例。実際のSMB・複数端末での確認を代替するものではない。
     """
     root.mkdir(parents=True, exist_ok=False)
-    Storage.initialize(root)
+    Storage.select(root)
+    assert Storage.select(root / "datasets").root == root.resolve()
     directory = root / "datasets" / "sample01"
     first = AnalysisWorkspace(directory)
     second = AnalysisWorkspace(directory)
@@ -38,9 +39,10 @@ def run(root: Path):
                 print("強制引継ぎ後の旧セッションからの保存を拒否しました")
 
     assert second.load().threshold == 15
-    assert not list(directory.glob("*.lock"))
+    assert not list(root.rglob("*.lock"))
+    assert not list(root.rglob(".data_manager_locks"))
     assert not list((root / "application_control" / "editors").iterdir())
-    print(f"編集終了後の所有者情報は削除済み。固定ガードは管理領域内: {root.resolve()}")
+    print(f"編集終了後の所有者情報は削除済み。一時ガードも削除済み。共通データ保存先: {root.resolve()}")
 
 
 def main():

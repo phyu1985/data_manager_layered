@@ -15,9 +15,8 @@ import pytest
 from DataManager import (
     ConfigurationError, JSONLDumpOptions, JSONLLoadOptions, JsonDumpOptions,
     JsonlSerializer, JsonSerializer, ObjectRepository, RowsRepository,
-    SerializationError,
+    SerializationError, cleanup_lock_files,
 )
-from DataManager.file_io import lock_file
 
 
 class User(BaseModel):
@@ -45,6 +44,8 @@ def test_object_roundtrip_preserves_nested_values(tmp_path):
     result = repository.load("nested/user.JSON")
     assert result == value and type(result.users[0]) is User
     assert "日本語" in (tmp_path / "nested/user.JSON").read_text(encoding="utf-8")
+    assert not list(tmp_path.rglob("*.lock"))
+    assert not list(tmp_path.rglob(".data_manager_locks"))
 
 
 def test_object_dict_mode_and_top_level_validation(tmp_path):
@@ -167,8 +168,10 @@ def test_non_string_dictionary_keys_are_not_silently_changed(tmp_path):
 
 
 def test_missing_file_does_not_become_empty_rows(tmp_path):
+    directory = tmp_path / "missing"
     with pytest.raises(FileNotFoundError):
-        RowsRepository(model=User, base_directory=tmp_path).load("missing.jsonl")
+        RowsRepository(model=User, base_directory=directory).load("missing.jsonl")
+    assert not directory.exists()
 
 
 def test_alias_policy_is_owned_by_model(tmp_path):
@@ -341,11 +344,49 @@ def test_empty_append_does_not_create_file(tmp_path):
 def test_lock_failure_does_not_fall_back(tmp_path):
     repository = ObjectRepository(model=User, base_directory=tmp_path, lock_timeout_seconds=0)
     path = tmp_path / "locked.json"
-    with lock_file(path, timeout_seconds=0):
+    lock_path = path.with_name(path.name + ".lock")
+    child_script = """
+import os, sys
+from pathlib import Path
+from DataManager.file_io import temporary_lock
+target = Path(sys.argv[1]).resolve()
+with temporary_lock(target.with_name(target.name + '.lock'), timeout_seconds=0,
+                    resources=(str(target),), purpose='save') as info:
+    print(info.model_dump_json(), flush=True)
+    print(os.getpid(), flush=True)
+    sys.stdin.readline()
+    os._exit(0)
+"""
+    environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    environment["PYTHONIOENCODING"] = "utf-8"
+    owner = subprocess.Popen(
+        [sys.executable, "-c", child_script, str(path)], cwd=Path(__file__).resolve().parents[1],
+        env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8",
+    )
+    try:
+        assert owner.stdout is not None
+        expected = json.loads(owner.stdout.readline())
+        assert expected["process_id"] == int(owner.stdout.readline())
+        assert expected["resources"] == [str(path.resolve())]
+        assert expected["purpose"] == "save"
         with pytest.raises(portalocker.exceptions.LockException):
             repository.save("locked.json", User(id="u"))
-    assert not path.exists()
+        protected = cleanup_lock_files([lock_path])
+        assert not protected.removed
+        assert len(protected.remaining) == 1 and protected.remaining[0].kind == "busy"
+        standard_output, standard_error = owner.communicate(input="exit\n", timeout=30)
+        assert owner.returncode == 0, (standard_output, standard_error)
+    finally:
+        if owner.poll() is None:
+            owner.communicate(input="exit\n", timeout=30)
 
+    assert json.loads(lock_path.read_text(encoding="utf-8")) == expected
+    assert not path.exists()
+    cleaned = cleanup_lock_files([lock_path, lock_path, tmp_path / "missing.lock"])
+    assert cleaned.removed == (lock_path,)
+    assert not cleaned.remaining
+    assert not list(tmp_path.rglob("*.lock"))
 
 def test_atomic_replace_failure_preserves_original_and_cleans_temp(tmp_path, monkeypatch):
     repository = ObjectRepository(model=User, base_directory=tmp_path)
@@ -389,6 +430,7 @@ def test_two_processes_append_without_lost_rows(tmp_path):
     rows = RowsRepository[dict[str, Any]](model=dict, base_directory=tmp_path).load("process.jsonl")
     assert {row["id"] for row in rows} == {f"{prefix}{i}" for prefix in ("a", "b") for i in range(8)}
     assert len(rows) == 16
+    assert not list(tmp_path.rglob("*.lock"))
 
 
 def test_unknown_fields_follow_model_validation_policy(tmp_path):

@@ -24,6 +24,8 @@ jobs:
       - run: python -m examples.excel_reports
       - run: python -m examples.metadata
       - run: python -m examples.extended_formats outputs/ci-extended --pandas
+      - run: python -m examples.storage_locks
       - run: python -m examples.shared_editing outputs/ci-shared
       - run: python -m examples.versioned_files outputs/ci-versioned-files
       - run: python -m examples.array_waveform outputs/ci-waveform
+      - run: python -m examples.hdf5_rows outputs/ci-hdf5-rows

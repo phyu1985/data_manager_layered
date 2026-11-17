@@ -7,10 +7,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from DataManager import (
-    RowsFunctionCodec,
-    RowsDocumentRepository,
-    CsvHeaderField, CsvHeaderOptions, CsvOptions, CsvSerializer, FileReader, FileService,
-    JsonlSerializer, RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
+    RowsFunctionCodec, CsvHeaderField, CsvHeaderOptions, CsvOptions, CsvSerializer, JsonlSerializer,
+    RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
 )
 
 SAMPLES = Path(__file__).resolve().parent / "csv_data"
@@ -116,19 +114,18 @@ def run(directory: Path):
         read_version=lambda metadata: int(metadata.get("version", 0)),
     )
 
-    document = FileReader(repository=RowsDocumentRepository(repository=legacy, metadata_model=Metadata), path="source_v0.csv").load()
+    document = legacy.load_document('source_v0.csv', metadata_model=Metadata)
     assert document.metadata == Metadata(version=1, group_count=1)
     assert document.rows[0] == Reading(id=1, label="taro", reading=3)
     document.rows[0].reading = 30
 
-    output = FileService(repository=RowsDocumentRepository(repository=current, metadata_model=Metadata), path="current_v1.csv")
-    output.save(document)
-    assert output.load() == document
-    output.save_as("current_v1.jsonl", document)
+    current.save_document('current_v1.csv', document)
+    assert current.load_document('current_v1.csv', metadata_model=Metadata) == document
+    current.save_document('current_v1.jsonl', document)
 
-    old_output = FileService(repository=RowsDocumentRepository(repository=legacy.for_version(0), metadata_model=Metadata), path="export_v0.csv")
-    old_output.save(document)
-    assert old_output.load() == document
+    old_output = legacy.for_version(0)
+    old_output.save_document('export_v0.csv', document)
+    assert old_output.load_document('export_v0.csv', metadata_model=Metadata) == document
     assert (directory / "source_v0.csv").read_bytes() == source_bytes
     assert (SAMPLES / "b.csv").read_bytes() == source_bytes
     print("Current CSV / JSONL and V0 CSV:", directory.resolve())

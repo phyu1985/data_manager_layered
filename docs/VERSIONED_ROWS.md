@@ -107,7 +107,7 @@ modelsはその構成が扱う型名の一覧で、ファイル内に実際に�
 
 `repository.save_document("current.jsonl", document)`は現在版、
 `repository.for_version(0).save_document("export.blocks", document)`はV0で保存します。
-FileServiceではRowsDocumentRepositoryで包みます。通常のRowsと同じ構成です。詳細は[整合性と移行](INTERFACE_CONSISTENCY.md)を参照してください。
+文書はRepositoryのload_document / save_documentへ直接渡します。追加のアダプターは不要です。詳細は[整合性と移行](INTERFACE_CONSISTENCY.md)を参照してください。
 版は保存内容、拡張子はSerializerを選びます。版指定だけで拡張子やファイル名は変更しません。
 別名保存が基本で、既存ファイルの上書きには従来どおりoverwrite=Trueが必要です。
 

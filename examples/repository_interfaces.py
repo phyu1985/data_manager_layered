@@ -8,10 +8,9 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from DataManager import (
     ConfigurationError, RowsFunctionCodec, FileService, JSONLDumpOptions, JSONLLoadOptions, JsonlSerializer,
-    JsonSerializer, KvSerializer, ObjectRepository, RowsDocument, RowsDocumentRepository,
-    RowsFileService, RowsRepository, SerializationError, VersionConverter,
-    VersionedObjectRepository, VersionedRowsRepository, YamlRowsDumpOptions,
-    YamlRowsSerializer, YamlSerializer,
+    JsonSerializer, KvSerializer, ObjectRepository, RowsDocument, RowsFileService, RowsRepository,
+    SerializationError, VersionConverter, VersionedObjectRepository, VersionedRowsRepository,
+    YamlRowsDumpOptions, YamlRowsSerializer, YamlSerializer,
 )
 from DataManager.model_conversion import ModelBinding
 
@@ -45,13 +44,9 @@ def sample_rows(directory: Path):
     assert file.load() == list(rows)
     assert versioned.load_document("versioned_rows.jsonl").metadata == Metadata(version=1)
 
-    document_file = FileService(
-        repository=RowsDocumentRepository(repository=versioned, metadata_model=Metadata),
-        path="versioned_document.jsonl",
-    )
     document = RowsDocument(metadata=Metadata(version=1, label="keep"), rows=list(rows))
-    document_file.save(document)
-    assert document_file.load() == document
+    versioned.save_document('versioned_document.jsonl', document)
+    assert versioned.load_document('versioned_document.jsonl', metadata_model=Metadata) == document
     service = RowsFileService(repository=versioned, path="versioned_document.jsonl")
     assert service.load() == document.rows
     assert service.load_document(metadata_model=Metadata) == document

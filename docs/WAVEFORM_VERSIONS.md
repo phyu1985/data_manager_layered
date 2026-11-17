@@ -1,6 +1,6 @@
 # V0独自波形とV1 Meta＋配列
 
-VersionedWaveformRepositoryは、既存のBinaryWaveformSerializerが読むV0と、型付きMetaを持つV1を取り持ちます。
+VersionedWaveformRepositoryは、BinaryWaveformSerializerが読むV0と、型付きMetaを持つV1を取り持ちます。
 構成はObject / Rowsと同じくrepository / converter / codecです。
 
 ```mermaid
@@ -25,7 +25,7 @@ retained_valuesには旧版へ戻す値を分けて保持でき、どの項目�
 raw = BinaryRepository(
     base_directory=directory,
     serializers_by_extension={
-        ".bin": BinaryWaveformDocumentSerializer(options=legacy_options),
+        ".bin": BinaryWaveformSerializer(options=legacy_options),
         ".h5": Hdf5WaveformSerializer(),
     },
 )
@@ -38,13 +38,13 @@ repository.for_version(0).save("export.bin", document)
 ```
 
 codecを独自指定する場合はWaveformModelCodecまたはVersionCodec契約を満たす独自codecを渡します。
-版は各Serializerが復元した文書直下のversionで扱います。BinaryWaveformDocumentSerializerはV0固定、HDF5はV1以降です。
+版は各Serializerが復元した文書直下のversionで扱います。BinaryWaveformSerializerはV0固定、HDF5はV1以降です。
 ファイルの拡張子は物理形式の選択に使い、現在モデルの版はVersionConverterが判定します。
 形式と出力版が合わない場合は保存前に失敗します。Meta内のversionは必須ではなく、必要ならcastで扱います。
 
 ## V0のdump
 
-BinaryWaveformSerializerはdumps / loadsを提供し、従来のloadと対になるdumpも利用できます。
+BinaryWaveformSerializerはdumps / loadsで共通文書とバイト列を相互変換します。
 header_readerに加え、header_writer(header_values, body_bytes)を注入します。
 header_writerは正式なヘッダのbytesを返し、Serializerが16bitの本体と結合します。
 本体を渡すため、必要なチェックサムなども社内側で計算できます。
@@ -52,13 +52,14 @@ header_writerは正式なヘッダのbytesを返し、Serializerが16bitの本�
 
 - V0は(samples, channels, 2)の整数配列。16bit範囲外や浮動小数を黙って丸めません。
 - 値の丸め・尺度変換が必要ならdowncastへ明示します。
-- WaveformObject.metaはヘッダに自動で追加しません。非空ならV0のどこへ保存するか明示するよう拒否します。
-- 下位版へ維持項目を戻したら、V0のretained_valuesを空にするか、保存可能なヘッダ項目へ移します。
+- 非空のretained_valuesは黙って捨てません。downcastでV0のmetadataへ明示的に戻してください。
+- V0のmetadataへ維持項目を戻したら、retained_valuesを空にします。
 - 暗号化する場合はencryptorを接続します。.shnをWaveformRepositoryから保存するとき、未設定なら拒否します。
 - メモリ上の暗号化V0をloadsで読む場合は、拡張子がないためdecrypt="shn"等を明示します。
 
 WaveformRepositoryにもsaveを追加し、commit_guardを含むアトミック保存を行います。
-既存のload / peekはそのままです。VersionedWaveformRepositoryの部分読取は今回は追加していません。
+通常のloadもWaveformDocumentを返し、peekは従来どおり先頭1サンプルの配列を返します。
+VersionedWaveformRepositoryの部分読取は提供していません。
 通常のVersionConverterはdeepcopyを使いますが、波形Repositoryはcopy_valueへ専用の複製処理を渡します。
 メタは複製し、主配列は共有するため、項目名を替えるだけのcastで全配列をコピーしません。
 読込直後は外部へ未公開の所有配列を引き継ぎ、保存時は読取専用ビューで渡します。
@@ -75,14 +76,18 @@ WaveformRepositoryにもsaveを追加し、commit_guardを含むアトミック�
 
 ```text
 waveform.h5
-├─ version          整数スカラー（V1以降）
-├─ metadata         現在MetaのUTF-8 JSON
+├─ [attrs] version  整数（V1以降）
+├─ metadata/        小さなメタはattrs、構造のある項目だけJSON dataset
 ├─ data             NumPy配列のdtype・shapeを保持するデータセット
 └─ retained_values  旧版へ維持する値のUTF-8 JSON
 ```
 
-ルート属性formatはdata_manager.waveformです。MetaをHDF5の細かな属性へ分解せず、
-codec / castが返す辞書をJSONで保持します。HDF5ビューアから各項目と波形を確認できます。
+ルート属性formatはdata_manager.waveformです。Metaの単一値は
+`file["metadata"].attrs["項目名"]`で参照できます。NoneはHDF5のNULL dataspaceで区別します。
+子dictや混在listなどは、その項目だけ同名のJSON datasetで保持します。
+表のメタと同じ[共通規則](HDF5_ROWS.md#保存構造)で、codec / castへは元の辞書を返します。
+従来のversionスカラーdataset＋metadata JSON datasetのファイルも読み込めます。
+新規保存はattrsの構成へ揃えます。
 HDF5自体はバイナリ形式で、テキストエディタで読むための形式ではありません。
 
 ```python
@@ -108,12 +113,10 @@ compression="none"ではlevelは使いません。配列の圧縮はチャンク
 現在のloadは配列全体をメモリへ復元します。HDF5の部分読込、Versionedのpeek、
 既存ファイルの内部だけを更新する保存は提供しません。
 
-## 以前のNPZ例
+## 一般配列のNPZ
 
-NpzArraySerializerは一般配列の保存として継続します。
-NpzWaveformSerializerは以前の波形例との互換用です。必要な場合だけ.npzへ登録できます。
-新しいV1例は.h5を使用します。拡張子だけを変えて以前のNPZをHDF5として読むことはできません。
-過去の出力見本sample_outputs/array_waveform/waveform/current.npzは以前のNPZ例として残しています。
+NpzArraySerializerは、解析用の一般配列を一つ保存する用途で継続します。
+波形のV1保存はHDF5に統一し、以前のNPZ波形クラスとその出力見本は削除しました。
 
 実行例: `python -m examples.array_waveform outputs/array-waveform`。
 出力見本はsample_outputs/array_waveform/waveform/current.h5です。
@@ -122,3 +125,49 @@ NpzWaveformSerializerは以前の波形例との互換用です。必要な場�
 
 HDF5の圧縮・データセットは[h5pyの説明](https://docs.h5py.org/en/stable/high/dataset.html)、
 streamとファイルの寿命は[ファイル操作の説明](https://docs.h5py.org/en/stable/high/file.html)を参照してください。
+
+
+## 役割の分担
+
+BinaryWaveformSerializerとHdf5WaveformSerializerは、どちらも次の辞書を直接読み書きします。
+
+```python
+{
+    "version": 0,  # HDF5は1以降
+    "metadata": {"channels": [0, 2]},
+    "data": array,
+    "retained_values": {},
+}
+```
+
+- Serializerは物理形式を解釈し、共通の辞書へ揃える。
+- BinaryRepositoryはパス、排他、一時ファイル、編集権確認、置換を担当する。一般配列にも使用する。
+- VersionedWaveformRepositoryは文書全体をcastし、codecで現在のMetaと配列へ復元する。
+- WaveformRepositoryはV0だけを扱い、同じWaveformModelCodecでWaveformDocumentへ復元する。peekも提供する。
+
+FileBinaryReader / StreamBinaryWriterは追加の契約で、ラッパーを重ねるものではありません。
+HDF5全体のbytes化を省くために使用し、バイト列だけの形式はdumps / loadsで接続できます。
+
+## 統合前からの移行
+
+BinaryWaveformDocumentSerializerと旧WaveformObjectは廃止しました。形式の違いで入れ物を変えません。
+通常・版付きのRepositoryは、どちらもWaveformDocumentを返します。
+通常V0のmetadataはdict、版付きではcodecで指定した現在Metaの型です。
+
+| 以前 | 現在 |
+|---|---|
+| `.bin: BinaryWaveformDocumentSerializer(...)` | `.bin: BinaryWaveformSerializer(...)` |
+| BinaryWaveformSerializer.load / dump | loads / dumps。共通辞書を受け渡す |
+| WaveformObject.header | document.metadata |
+| WaveformObject.channel_order | document.metadata["channels"] |
+| WaveformObject.meta | document.retained_values。V0へ保存する際はmetadataへ明示的に移す |
+| WaveformObject.path | 呼出側でパスを管理。データには含めない |
+
+```python
+repository = WaveformRepository(base_directory=directory, options=legacy_options)
+document = repository.load("source.bin")
+channels = document.metadata["channels"]
+repository.save("copy.bin", document)
+```
+
+V0のヘッダ生成にはheader_writerが必要です。正式な文法は利用側のハンドラへ残しています。

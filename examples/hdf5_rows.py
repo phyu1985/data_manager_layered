@@ -1,0 +1,122 @@
+""" dict一覧・BaseModel一覧・メタのattrs・CSVとの版互換をHDF5で確認する。
+"""
+import argparse
+from pathlib import Path
+from typing import Any
+
+import h5py
+from pydantic import BaseModel
+
+from DataManager import (
+    CsvKeyValueHeaderOptions, CsvSerializer, Hdf5RowsSerializer, RowsDocument, RowsRepository,
+    VersionConverter, VersionedRowsRepository,
+)
+
+
+class Reading(BaseModel):
+    index: int
+    name: str
+    value: float | None
+    enabled: bool
+
+
+class Metadata(BaseModel):
+    version: int
+    operator: str
+    flag: int | None = None
+
+
+def sample_rows(directory: Path):
+    """ 同じファイルをdictとモデルで読み、Noneと0・False・空文字を区別する。
+    """
+    raw = RowsRepository[dict[str, Any]](model=dict, base_directory=directory)
+    records = [
+        {"index": 1, "name": "山田", "value": 0.0, "enabled": False},
+        {"index": 2, "name": "", "value": None, "enabled": True},
+    ]
+    raw.save_document("readings.h5", RowsDocument(
+        metadata={"version": 1, "operator": "担当者", "flag": None}, rows=records,
+    ))
+    assert raw.load("readings.h5") == records
+
+    typed = RowsRepository(model=Reading, metadata_model=Metadata, base_directory=directory)
+    document = typed.load_document("readings.h5")
+    assert document.metadata == Metadata(version=1, operator="担当者")
+    assert document.rows == [Reading(**row) for row in records]
+    with h5py.File(directory / "readings.h5", "r") as file:
+        assert file["metadata"].attrs["version"] == 1
+        assert isinstance(file["metadata"].attrs["flag"], h5py.Empty)
+        values = file["rows/value"]
+        missing = file["nulls/value"]
+        columns = file["rows"]
+        assert isinstance(values, h5py.Dataset) and isinstance(missing, h5py.Dataset)
+        assert isinstance(columns, h5py.Group)
+        assert values.compression == "gzip"
+        assert missing[()].tolist() == [False, True]
+        print("Metadata attrs:", dict(file["metadata"].attrs))
+        print("Columns:", list(columns.keys()))
+    print("Models:", document.rows)
+
+
+def upcast(value: dict[str, Any]) -> dict[str, Any]:
+    """ 旧CSVのreadingを現在のvalueへ移す。モデル生成はcastの後で行う。
+    """
+    return {
+        **value,
+        "metadata": {"operator": value["metadata"]["operator"], "flag": None},
+        "rows": [{"index": row["index"], "name": row["name"], "value": row["reading"], "enabled": row["enabled"]} for row in value["rows"]],
+    }
+
+
+def downcast(value: dict[str, Any]) -> dict[str, Any]:
+    """ 現在の値を旧CSVの項目へ戻す。旧版にないflagは出力しない。
+    """
+    return {
+        **value,
+        "metadata": {"operator": value["metadata"]["operator"]},
+        "rows": [{"index": row["index"], "name": row["name"], "reading": row["value"], "enabled": row["enabled"]} for row in value["rows"]],
+    }
+
+
+def sample_versioned_rows(directory: Path):
+    """ CSV V0→HDF5 V1→CSV V0を同じRepositoryで読み書きする。
+    """
+    raw = RowsRepository[dict[str, Any]](
+        model=dict, base_directory=directory,
+        serializers_by_extension={
+            ".csv": CsvSerializer(metadata=CsvKeyValueHeaderOptions.fixed_rows(2)),
+            ".h5": Hdf5RowsSerializer(),
+        },
+    )
+    raw.save_document("source_v0.csv", RowsDocument(
+        metadata={"config": 0, "operator": "担当者"},
+        rows=[{"index": 1, "name": "山田", "reading": 2.5, "enabled": True}],
+    ))
+    original = (directory / "source_v0.csv").read_bytes()
+    repository = VersionedRowsRepository.for_models(
+        repository=raw,
+        converter=VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast}),
+        metadata_model=Metadata, model_tags={Reading: "reading"}, version_fields={0: "config"},
+    )
+    document = repository.load_document("source_v0.csv")
+    document.rows[0].value = 3.5
+    repository.save_document("current_v1.h5", document)
+    assert repository.load_document("current_v1.h5") == document
+    repository.for_version(0).save_document("export_v0.csv", document)
+    assert repository.load_document("export_v0.csv") == document
+    assert (directory / "source_v0.csv").read_bytes() == original
+    print("CSV V0 / HDF5 V1:", document)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="HDF5の行一覧・attrs・版互換")
+    parser.add_argument("output_directory", type=Path)
+    directory = parser.parse_args().output_directory
+    directory.mkdir(parents=True, exist_ok=False)
+    sample_rows(directory)
+    sample_versioned_rows(directory)
+    print("Output:", directory.resolve())
+
+
+if __name__ == "__main__":
+    main()

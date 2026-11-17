@@ -1,0 +1,4 @@
+config,0
+operator,担当者
+index,name,reading,enabled
+1,山田,2.5,True

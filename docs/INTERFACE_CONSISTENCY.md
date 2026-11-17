@@ -26,16 +26,8 @@ repository.save_document("current.jsonl", document)
 repository.for_version(0).save_document("export.blocks", document)
 ```
 
-FileServiceで文書を扱う場合は、通常・版付きとも同じアダプターを使います。
-
-```python
-file = FileService(
-    repository=RowsDocumentRepository(repository=repository, metadata_model=CaptureMetadata),
-    path="current.jsonl",
-)
-document = file.load()
-file.save_as("copy.jsonl", document)
-```
+通常のRowsRepositoryも構築時にmetadata_modelを指定でき、load_documentの戻り値を固定できます。
+RowsDocumentRepositoryは廃止し、文書はRepositoryへ直接渡す形に統一しました。
 
 RowsFileServiceも両Repositoryに対応します。load_document(metadata_model=CaptureMetadata)で型付きメタを取得し、省略時はdictで取得します。
 VersionedRowsの追記は未対応なので、appendはConfigurationErrorです。版変換を追記で迂回しません。
@@ -53,7 +45,7 @@ for_modelsはcodecも自動で構成します。独自codecをメタ検証のた
 Objectとの共通構成は[版付きRepositoryとcodec](VERSIONED_CODECS.md)を参照してください。
 
 版付きのmetadata_by_alias=Trueは受け付けません。castの内部はフィールド名で統一し、旧版のメタ名はcastで変更します。
-通常のRowsRepositoryでは引き続きmetadata_by_aliasを使えます。RowsDocumentRepositoryもこの方針へ委譲します。
+通常のRowsRepositoryでは引き続きmetadata_by_aliasを使えます。文書はRepositoryへ直接渡します。
 
 ## 型と例外
 

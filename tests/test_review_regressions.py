@@ -166,7 +166,7 @@ def test_direct_lock_also_rejects_invalid_timeout_before_mkdir(tmp_path):
 def test_invalid_header_results_have_waveform_error(result):
     options = WaveformOptions(header_reader=lambda stream: result)
     with pytest.raises(WaveformFormatError):
-        BinaryWaveformSerializer(options=options).load(b"\x00" * 4)
+        BinaryWaveformSerializer(options=options).loads(b"\x00" * 4)
 
 
 def test_mixed_model_binding_requires_an_explicit_selected_class():

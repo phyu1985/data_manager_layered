@@ -10,9 +10,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from DataManager import (
-    RowsDocumentRepository,
-    FileService, JsonlSerializer, NumberCountCsvSerializer, RowsDocument, RowsRepository,
-    VersionConverter, VersionedRowsRepository,
+    JsonlSerializer, NumberCountCsvSerializer, RowsDocument, RowsRepository, VersionConverter,
+    VersionedRowsRepository,
 )
 
 SOURCE = Path(__file__).resolve().parent / "csv_data" / "j.csv"
@@ -120,20 +119,20 @@ def sample_roundtrip(directory: Path):
     """
     original = SOURCE.read_bytes()
     repository = create_repository(directory)
-    document = FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=TableMetadata), path=SOURCE).load()
+    document = repository.load_document(SOURCE, metadata_model=TableMetadata)
     assert document.metadata == TableMetadata(version=1, number=1, count=2, flag=1)
     assert document.rows == [
         NumberModel(index=0, id=1, name="taro yamada"),
         CountModel(index=1, order=1, value=2), CountModel(index=2, order=3, value=4),
     ]
 
-    FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=TableMetadata), path="current.jsonl").save(document)
+    repository.save_document('current.jsonl', document)
     restored = repository.load_document("current.jsonl")
     assert restored == document
     assert type(restored.rows[0]) is NumberModel and type(restored.rows[1]) is CountModel
-    legacy = FileService(repository=RowsDocumentRepository(repository=repository.for_version(0), metadata_model=TableMetadata), path="export_v0.csv")
-    legacy.save(restored)
-    assert legacy.load() == document
+    legacy = repository.for_version(0)
+    legacy.save_document('export_v0.csv', restored)
+    assert legacy.load_document('export_v0.csv', metadata_model=TableMetadata) == document
     assert (directory / "export_v0.csv").read_text(encoding="utf-8").splitlines()[-1] == "Flag: 1"
     header = json.loads((directory / "current.jsonl").read_text(encoding="utf-8").splitlines()[0])
     assert header["__meta__"]["models"] == ["count", "number"]

@@ -116,7 +116,7 @@ metadata_modelを省略する構成では、メタも含めた既存関数の振
 旧コンストラクターのdecode_current / encode_currentと、Rowsのmetadata_model指定は互換用に残しています。
 metadata_version_fieldsもversion_fieldsの旧名として受け付けますが、二つの同時指定はエラーです。
 codecと旧decode_current / encode_current / metadata_modelの同時指定もエラーです。
-既存のcast関数、RowsDocument、FileServiceとRowsDocumentRepositoryの呼び方は維持しています。
+既存のcast関数とRowsDocumentは維持しています。文書はRepositoryのload_document / save_documentへ直接渡します。
 
 YAMLテンプレートはObjectだけが扱います。Rowsへ使わないテンプレート設定を追加していません。
 Rowsのメタ出力名の版変更はcastへ記述し、metadata_by_alias=Trueは引き続き拒否します。

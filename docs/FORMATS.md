@@ -12,7 +12,7 @@
 | KVテキスト | ObjectRepository / .txt | 単一モデル・dict |
 | CSV | RowsRepository / .csv | 同じ型のモデル一覧・dict一覧 |
 | JSONL | RowsRepository / .jsonl | 同じ型・混在モデルの一覧・dict一覧 |
-| 独自バイナリ波形 | WaveformRepository / load・peek | WaveformObject・NumPy配列。読み取り専用 |
+| 独自バイナリ波形 | WaveformRepository / load・save・peek | WaveformDocument。peekはNumPy配列 |
 
 混在モデルの既定の形式はJSONLです。CSVへ渡すとエラーになります。
 dictモードも、保存・読み込みの入口を増やさずmodel=dictで指定します。
@@ -135,6 +135,7 @@ repository = WaveformRepository(
     options=WaveformOptions(header_reader=read_company_header),
 )
 waveform = repository.load("wave.bin")
+channels = waveform.metadata["channels"]
 first_sample = repository.peek("wave.bin")
 ```
 

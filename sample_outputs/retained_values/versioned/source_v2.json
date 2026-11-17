@@ -1,0 +1,6 @@
+{
+  "version": 2,
+  "threashold": 10,
+  "operator_note": "keep this note",
+  "draft_flag": "discard"
+}

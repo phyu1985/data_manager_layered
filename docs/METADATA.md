@@ -1,17 +1,17 @@
 # CSV・JSONL・YAMLのメタ情報を同じ入口で扱う
 
-ファイル全体の項目と、テーブル本文は別の値として扱います。いずれの形式も`load_document()`で`RowsDocument(metadata=..., rows=...)`を受け取り、`save_document()`で一体として保存します。Repositoryを直接使う場合のAPIです。利用側のFileServiceではRowsDocumentRepositoryへメタの型を構成し、他のファイルと同じload/save/save_asで扱えます。
+ファイル全体の項目と、テーブル本文は別の値として扱います。いずれの形式も`load_document()`で`RowsDocument(metadata=..., rows=...)`を受け取り、`save_document()`で一体として保存します。Repositoryを直接使い、行とメタの型は構築時に指定します。
 
 ```python
 from pathlib import Path
 from DataManager import (
-    CsvKeyValueHeaderOptions, CsvSerializer, JsonlSerializer, FileService, RowsDocumentRepository,
+    CsvKeyValueHeaderOptions, CsvSerializer, JsonlSerializer,
     RowsDocument, RowsRepository,
 )
 from examples.metadata import FileMetadata, Measurement
 
 repository = RowsRepository(
-    model=Measurement,
+    model=Measurement, metadata_model=FileMetadata,
     base_directory=Path("data"),
     serializers_by_extension={
         ".csv": CsvSerializer(metadata=CsvKeyValueHeaderOptions.until_blank_line()),
@@ -23,19 +23,15 @@ document = RowsDocument(
     metadata=FileMetadata(version=4, device="A001"),
     rows=[Measurement(time=0, value=1.2)],
 )
-file = FileService(
-    repository=RowsDocumentRepository(repository=repository, metadata_model=FileMetadata),
-    path="measurement.csv",
-)
-file.save(document)
-file.save_as("measurement.jsonl", document)
+repository.save_document("measurement.csv", document)
+repository.save_document("measurement.jsonl", document)
 
-document = file.load()
+document = repository.load_document("measurement.csv")
 document.metadata.version  # int
 document.rows             # list[Measurement]
 ```
 
-metaの業務項目をRepositoryは知りません。`metadata_model`を省略すると辞書、指定するとPydanticによる検証・生成を行ったモデルを返します。戻り値の型も指定に合わせて推論され、呼出側のcastは不要です。
+metaの業務項目をRepositoryは知りません。構築時の`metadata_model`を省略すると辞書、指定するとPydanticによる検証・生成を行ったモデルを返します。戻り値の型も指定に合わせて推論され、呼出側のcastは不要です。
 
 ## CSVの境界規則
 
@@ -102,3 +98,34 @@ CSV設定の全項目・条件とa〜gの例は[CSV設定ガイド](CSV_OPTIONS.
 JSONL・KV・BlockRowsの設定整理と移行方法は[各形式の設定](FORMAT_OPTIONS.md)を参照してください。
 
 YAMLも同じRowsDocumentの入口を使います。saveはルートlist、save_documentはmetadata/rows文書です。loadとload_documentは両方を読み込めます。詳しくは[YAML Rows](YAML_ROWS.md)を参照してください。
+
+
+## 型指定と移行
+
+通常はコンストラクターのmodel / metadata_modelから推論させ、型引数は手書きしません。
+明記する場合のRowsRepositoryは`[Row, Metadata]`で、従来の`RowsRepository[Row]`はメタがdictになります。
+VersionedRowsRepositoryの既存の型引数順は`[Metadata, Row]`のままです。手書きの注釈を一斉に壊す変更はしていません。
+
+呼出時の`load_document(path, metadata_model=OtherMetadata)`は、その一回だけ復元型を上書きします。
+Repositoryの構成や、その後の呼出の型は変えません。save_documentは渡した文書のメタを保存します。
+
+RowsDocumentRepositoryは廃止しました。次のように移行します。
+
+```python
+# 構築時にメタ型を固定し、ラップせずに文書の入口を使う。
+repository = RowsRepository(model=Measurement, metadata_model=FileMetadata, base_directory=directory)
+document = repository.load_document("data.jsonl")
+repository.save_document("copy.jsonl", document)
+```
+
+VersionedRowsRepositoryはcodec / for_modelsで現在メタ型が既に固定されるため、追加のラップは不要です。
+FileServiceの通常のload / saveへRowsDocumentを渡す呼び方は廃止し、文書はRepositoryへ直接渡します。
+旧RowsFileServiceのload_document / save_documentは互換用として残します。
+
+
+## Serializerの契約
+
+RowsDocumentSerializerもRowsSerializerへ統合しました。Rows系Serializerは、行一覧のdumps / loadsと、
+文書のdumps_document / loads_documentを同じ契約で提供します。
+メタのない読込は空dictを返し、保存できない非空メタは黙って捨てずエラーにします。
+Repositoryで追加能力を判定する分岐は不要になりました。新しく独自のRows Serializerを作る場合も、この4メソッドを揃えます。

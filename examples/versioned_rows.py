@@ -7,9 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from DataManager import (
-    RowsDocumentRepository,
-    CsvOptions, CsvSerializer, FileService, JsonlSerializer,
-    RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
+    CsvSerializer, JsonlSerializer, RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
     CsvKeyValueHeaderOptions,
 )
 
@@ -69,13 +67,12 @@ def rows_example(directory: Path):
         converter=VersionConverter(current_version=1, upcasts={0: upcast_capture}, downcasts={1: downcast_capture}),
         metadata_model=CaptureMetadata, model_tags={Reading: "Reading"},
     )
-    source = FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=CaptureMetadata), path="source.csv")
-    document = source.load()
+    document = repository.load_document('source.csv', metadata_model=CaptureMetadata)
     assert document.metadata == CaptureMetadata(version=1, instrument="A001")
-    source.save_as("current.jsonl", document)
-    legacy = FileService(repository=RowsDocumentRepository(repository=repository.for_version(0), metadata_model=CaptureMetadata), path="legacy.csv")
-    legacy.save(document)
-    assert legacy.load() == document
+    repository.save_document('current.jsonl', document)
+    legacy = repository.for_version(0)
+    legacy.save_document('legacy.csv', document)
+    assert legacy.load_document('legacy.csv', metadata_model=CaptureMetadata) == document
     import json
     meta = json.loads((directory / "current.jsonl").read_text(encoding="utf-8").splitlines()[0])
     assert meta["__meta__"]["models"] == ["Reading"]

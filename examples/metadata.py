@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from DataManager import CsvKeyValueHeaderOptions, CsvSerializer, JsonlSerializer, RowsDocument, FileService, RowsDocumentRepository, RowsRepository
+from DataManager import CsvKeyValueHeaderOptions, CsvSerializer, JsonlSerializer, RowsDocument, RowsRepository
 
 
 class FileMetadata(BaseModel):
@@ -44,18 +44,14 @@ def run(output_directory: Path):
     # 区切りの差はSerializerの構成へ閉じ込める。保存・読込の呼び方は変えない。
     for filename in [*csv_formats, "metadata.jsonl"]:
         repository = RowsRepository(
-            model=Measurement, base_directory=output_directory,
+            model=Measurement, metadata_model=FileMetadata, base_directory=output_directory,
             serializers_by_extension={
                 ".csv": CsvSerializer(metadata=csv_formats.get(filename)),
                 ".jsonl": JsonlSerializer(),
             },
         )
-        service = FileService(
-            repository=RowsDocumentRepository(repository=repository, metadata_model=FileMetadata),
-            path=filename,
-        )
-        service.save(document)
-        restored = service.load()
+        repository.save_document(filename, document)
+        restored = repository.load_document(filename)
         assert restored == document
         print(f"{filename}: version={restored.metadata.version}, device={restored.metadata.device}, rows={len(restored.rows)}")
 

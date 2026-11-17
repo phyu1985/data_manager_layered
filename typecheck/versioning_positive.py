@@ -10,10 +10,10 @@ from examples.number_count_csv import (
 )
 
 from DataManager import (
-    FunctionCodec, RowsFunctionCodec, ObjectModelCodec, RowsModelCodec,
-    BinaryRepository, WaveformDocument, WaveformModelCodec, VersionedWaveformRepository, Hdf5WaveformSerializer,
-    FileService, ObjectRepository, RowsDocument, RowsRepository, VersionConverter,
-    RowsDocumentRepository, RowsFileService, VersionedObjectRepository, VersionedRowsRepository,
+    FunctionCodec, RowsFunctionCodec, ObjectModelCodec, RowsModelCodec, BinaryRepository, WaveformDocument,
+    WaveformModelCodec, VersionedWaveformRepository, Hdf5WaveformSerializer, FileService, ObjectRepository,
+    RowsDocument, RowsRepository, VersionConverter, RowsFileService, VersionedObjectRepository,
+    VersionedRowsRepository,
 )
 
 
@@ -58,11 +58,10 @@ def verify_rows_types(directory: Path):
         codec=RowsFunctionCodec(decode_current=decode_rows, encode_current=encode_rows),
     )
     assert_type(repository.load("readings.jsonl"), list[Settings])
-    file = FileService(repository=RowsDocumentRepository[dict[str, Any], Settings](repository=repository, metadata_model=dict), path="readings.jsonl")
-    document = file.load()
+    document = repository.load_document('readings.jsonl')
     assert_type(document, RowsDocument[dict[str, Any], Settings])
     assert_type(document.rows[0], Settings)
-    file.save_as("copy.jsonl", document)
+    repository.save_document('copy.jsonl', document)
     rows_file = FileService(repository=RowsRepository(model=Settings, base_directory=directory), path="rows.jsonl")
     assert_type(rows_file.load(), list[Settings])
     rows_file.save((Settings(threshold=1),))
@@ -95,12 +94,9 @@ def verify_registered_rows_types(directory: Path):
     rows_file = RowsFileService(repository=repository, path="current.jsonl")
     assert_type(rows_file.load(), list[Settings | Note])
     assert_type(rows_file.load_document(metadata_model=AnalysisMetadata), RowsDocument[AnalysisMetadata, Settings | Note])
-    file = FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=AnalysisMetadata), path="current.jsonl")
-    assert_type(file.load(), RowsDocument[AnalysisMetadata, Settings | Note])
+    assert_type(repository.load_document('current.jsonl', metadata_model=AnalysisMetadata), RowsDocument[AnalysisMetadata, Settings | Note])
     assert_type(repository.for_version(0).load_document("old.txt"), RowsDocument[AnalysisMetadata, Settings | Note])
-    file.save(RowsDocument(
-        metadata=AnalysisMetadata(version=1), rows=[Settings(threshold=1), Note(message="checked")],
-    ))
+    repository.save_document('current.jsonl', RowsDocument(metadata=AnalysisMetadata(version=1), rows=[Settings(threshold=1), Note(message='checked')]))
 
 
 def verify_codec_types(directory: Path):
@@ -125,18 +121,16 @@ def verify_codec_types(directory: Path):
     )
     assert_type(rows.load("rows.jsonl"), list[Settings | Note])
     assert_type(rows.load_document("rows.jsonl"), RowsDocument[AnalysisMetadata, Settings | Note])
-    file = FileService(repository=RowsDocumentRepository(repository=rows, metadata_model=AnalysisMetadata), path="rows.jsonl")
-    assert_type(file.load(), RowsDocument[AnalysisMetadata, Settings | Note])
+    assert_type(rows.load_document('rows.jsonl', metadata_model=AnalysisMetadata), RowsDocument[AnalysisMetadata, Settings | Note])
 
 
 def verify_number_count_types(directory: Path):
     """ 実行例の混在モデルも、利用側でcastをせずに扱える。
     """
     repository = create_number_count_repository(directory)
-    file = FileService(repository=RowsDocumentRepository(repository=repository, metadata_model=TableMetadata), path="current.jsonl")
-    assert_type(file.load(), RowsDocument[TableMetadata, NumberModel | CountModel])
-    legacy = FileService(repository=RowsDocumentRepository(repository=repository.for_version(0), metadata_model=TableMetadata), path="export.csv")
-    assert_type(legacy.load(), RowsDocument[TableMetadata, NumberModel | CountModel])
+    assert_type(repository.load_document('current.jsonl', metadata_model=TableMetadata), RowsDocument[TableMetadata, NumberModel | CountModel])
+    legacy = repository.for_version(0)
+    assert_type(legacy.load_document('export.csv', metadata_model=TableMetadata), RowsDocument[TableMetadata, NumberModel | CountModel])
 
 
 def verify_waveform_types(directory: Path):

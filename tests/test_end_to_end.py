@@ -27,9 +27,29 @@ def test_complete_flow_keeps_three_data_files_and_saves_latest_result(tmp_path: 
     original = raw_path.read_bytes()
     output = tmp_path / "output"
 
-    result = run(output, raw_path=raw_path, report_format=report_format)
+    guard = tmp_path / "application_control" / "guards" / "editor-00.lock"
+    guard.write_text("startup orphan", encoding="utf-8")
+    cleanup_reports = []
+
+    def remember_cleanup(phase, report):
+        cleanup_reports.append((phase, report))
+
+    def leave_shutdown_guard(message):
+        if message.startswith("帳票:"):
+            guard.write_text("shutdown orphan", encoding="utf-8")
+
+    result = run(
+        output, storage_root=tmp_path, raw_path=raw_path, report_format=report_format,
+        on_progress=leave_shutdown_guard, on_cleanup=remember_cleanup,
+    )
+    assert [phase for phase, _ in cleanup_reports] == ["startup", "shutdown"]
+    assert all(report.removed == (guard,) and not report.remaining for _, report in cleanup_reports)
 
     assert raw_path.read_bytes() == original
+    assert not list(tmp_path.rglob("*.lock"))
+    assert not list(tmp_path.rglob(".data_manager_locks"))
+    assert not (result.report_path.parent / "application_control").exists()
+    assert not (result.report_path.parent / "storage.json").exists()
     assert result.first.order == ("1", "2", "0", "3")
     assert result.second.order == ("3", "2", "1", "0")
     assert result.first.exceeded_count == 2
@@ -115,6 +135,10 @@ def test_external_jsonl_is_input_only_and_internal_output_gets_metadata(tmp_path
     result = run(tmp_path / "output", raw_path=raw_path)
 
     assert raw_path.read_bytes() == original
+    assert not list(tmp_path.rglob("*.lock"))
+    assert not list(tmp_path.rglob(".data_manager_locks"))
+    assert not (result.report_path.parent / "application_control").exists()
+    assert not (result.report_path.parent / "storage.json").exists()
     assert [row.value for row in read_raw(raw_path)] == [10, 20]
     saved_lines = (result.analysis_directory / "measurements.jsonl").read_text(encoding="utf-8").splitlines()
     assert '"__meta__"' in saved_lines[0]

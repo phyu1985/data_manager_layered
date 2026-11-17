@@ -176,3 +176,20 @@ list・空の子dict・対応していないオブジェクトはエラーです
 header_lineで一致した見出しは、その宣言から列名を復元します。ファイル側の付記はCSVセルとして解析しません。空白の揺れは見出しの照合だけに作用し、本文には適用しません。
 
 j.csvのNUMBER/COUNT二表と末尾Flagを扱い、V1の混在JSONLへ変換する例は[専用CSVと版変換](NUMBER_COUNT_CSV.md)を参照してください。
+
+
+## 接頭辞をメタのキーへ含めない
+
+`#Version0`の`#`をファイル上の書式に限定する場合は、キーと接頭辞を分けます。
+
+```python
+CsvHeaderField.compact("Version", prefix="#")
+```
+
+メタのキーは`Version`、値は`"0"`です。BaseModelで`Version: int`と宣言すれば整数で取得できます。
+dumpも同じ宣言を使い、接頭辞を付けて出力します。aliasやmetadata_by_aliasの指定は不要です。
+prefixはvalue_only / compact / whitespace / separatedで共通に指定でき、既定の空文字では従来どおりです。
+空白区切りのdumpは従来のCSV引用規則に従い、ヘッダ行が`"#Version0"`となる場合があります。
+
+実行例は[examples/csv_k.py](../examples/csv_k.py)です。
+`python -m examples.csv_k outputs/csv-k`で別フォルダへ保存し、再読込まで確認できます。

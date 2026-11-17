@@ -58,7 +58,7 @@ class CsvOptions:
 
 @dataclass(frozen=True)
 class CsvHeaderField:
-    """ 固定ヘッダの一項目。nameがmetaのキーで、separatorがファイルの書式を表す。
+    """ 固定ヘッダの一項目。nameはmetaのキー、prefixとseparatorはファイルの書式。
 
     Noneは値だけ、空文字はversion0のような連結、半角空白はversion 0を表す。
     それ以外はcount: 1のような記号区切り。余分な区切り前後の空白は許容する。
@@ -66,6 +66,7 @@ class CsvHeaderField:
 
     name: str
     separator: str | None = ":"
+    prefix: str = ""
 
 
     def __post_init__(self):
@@ -73,32 +74,34 @@ class CsvHeaderField:
         """
         if not self.name.strip() or any(c in self.name for c in "\r\n"):
             raise ConfigurationError("ヘッダの項目名は改行のない非空文字列です")
+        if any(c in self.prefix for c in "\r\n"):
+            raise ConfigurationError("ヘッダのprefixに改行は使えません")
         if self.separator not in (None, ""):
             validate_header_separator(self.separator)
 
     @classmethod
-    def value_only(cls, name: str) -> CsvHeaderField:
+    def value_only(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
         """ 名前のない値へキーを与える。
         """
-        return cls(name, separator=None)
+        return cls(name, separator=None, prefix=prefix)
 
     @classmethod
-    def compact(cls, name: str) -> CsvHeaderField:
+    def compact(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
         """ version0のような連結した名前と値を読む。
         """
-        return cls(name, separator="")
+        return cls(name, separator="", prefix=prefix)
 
     @classmethod
-    def whitespace(cls, name: str) -> CsvHeaderField:
+    def whitespace(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
         """ version 0のような空白区切りを読む。
         """
-        return cls(name, separator=" ")
+        return cls(name, separator=" ", prefix=prefix)
 
     @classmethod
-    def separated(cls, name: str, separator: str = ":") -> CsvHeaderField:
+    def separated(cls, name: str, separator: str = ":", *, prefix: str = "") -> CsvHeaderField:
         """ count: 2のような記号区切りを読む。
         """
-        return cls(name, separator=separator)
+        return cls(name, separator=separator, prefix=prefix)
 
 
 @dataclass(frozen=True)

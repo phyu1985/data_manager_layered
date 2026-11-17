@@ -1,23 +1,133 @@
 """ 協調するプロセス間の排他と、ファイル単位の保存。
 
-管理領域に固定数のガードを置く。ロック不能時のフォールバックは行わない。
+保存領域内は管理場所を共有し、排他用ファイルは解放時に削除する。ロック不能時のフォールバックは行わない。
 全件保存と直接追記の保証は異なる。追記の途中でのI/O障害は復旧の対象になる。
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
-import hashlib
+from datetime import datetime, timezone
+import getpass
+from io import TextIOWrapper
 from math import isfinite
 import os
 from pathlib import Path
+import socket
+import stat
 import tempfile
 import time
-from typing import BinaryIO
+from typing import BinaryIO, Literal, cast
+from uuid import uuid4
 
 import portalocker
+from pydantic import BaseModel, ConfigDict, Field
 
 from DataManager.errors import ConfigurationError
+
+
+class LockInfo(BaseModel):
+    """ 最後にロックを取得した処理の調査用情報。排他や失効の判断には使わない。
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    acquired_at: datetime
+    user: str
+    host: str
+    process_id: int
+    lock_id: str
+    resources: tuple[str, ...] = Field(min_length=1)
+    purpose: str
+
+
+class LockCleanupIssue(BaseModel):
+    """ 清掃後も残した対象と理由。使用中・失敗・対象外を呼出元へ返す。
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    path: Path
+    kind: Literal["busy", "error", "unsafe"]
+    reason: str
+
+
+class LockCleanupReport(BaseModel):
+    """ 清掃で削除したガードと、保護・通知する対象をまとめる。
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    removed: tuple[Path, ...] = ()
+    remaining: tuple[LockCleanupIssue, ...] = ()
+
+
+def cleanup_lock_files(paths: Sequence[Path]) -> LockCleanupReport:
+    """ 明示された既存ガードだけを清掃する。データの走査やPIDによる判定は行わない。
+    """
+    removed: list[Path] = []
+    remaining: list[LockCleanupIssue] = []
+    for path in dict.fromkeys(paths):
+        deleted, issue = _cleanup_lock_file(path)
+        if deleted:
+            removed.append(path.absolute())
+        if issue is not None:
+            remaining.append(issue)
+    return LockCleanupReport(removed=tuple(removed), remaining=tuple(remaining))
+
+
+def _cleanup_lock_file(path: Path) -> tuple[bool, LockCleanupIssue | None]:
+    """ 記録を保存したまま非待機で取得し、協調する取得者と対象を分裂させずに削除する。
+    """
+    try:
+        path = path.absolute()
+        if path.suffix != ".lock":
+            return False, LockCleanupIssue(path=path, kind="unsafe", reason=".lock以外は清掃しません")
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return False, LockCleanupIssue(path=path, kind="unsafe", reason="通常ファイル以外は清掃しません")
+
+        # r+bはファイルを新規作成・切詰めしない。使用中の取得者のJSONにも触れない。
+        lock = portalocker.Lock(
+            str(path), mode="r+b", timeout=0, fail_when_locked=True,
+            flags=portalocker.LOCK_EX | portalocker.LOCK_NB, raise_on_release_error=True,
+        )
+        try:
+            stream = lock.acquire()
+            identity = os.fstat(stream.fileno())
+            current = path.lstat()
+            if not stat.S_ISREG(current.st_mode) or not os.path.samestat(identity, current):
+                return False, LockCleanupIssue(path=path, kind="unsafe", reason="取得中に対象が差し替えられました")
+            if os.name != "nt":
+                # POSIXは保持中に削除する。通常の取得者はTemporaryFileLockで同一性を再確認する。
+                path.unlink()
+                return True, None
+        finally:
+            lock.release()
+
+        # Windowsは閉じてから削除する。他の取得者・待機者が開いていれば削除できない。
+        # 同じパスに別世代のガードができた場合も、今回の清掃では触れない。
+        for attempt in range(4):
+            current = path.lstat()
+            if not stat.S_ISREG(current.st_mode) or not os.path.samestat(identity, current):
+                return False, LockCleanupIssue(path=path, kind="unsafe", reason="解放後に対象が差し替えられました")
+            try:
+                path.unlink()
+                return True, None
+            except PermissionError as error:
+                if error.winerror not in {5, 32} or attempt == 3:
+                    raise
+                time.sleep(0.05)
+    except FileNotFoundError:
+        return False, None
+    except portalocker.exceptions.AlreadyLocked as error:
+        return False, LockCleanupIssue(path=path, kind="busy", reason=str(error))
+    except portalocker.exceptions.LockException as error:
+        return False, LockCleanupIssue(path=path, kind="error", reason=str(error))
+    except OSError as error:
+        kind = "busy" if isinstance(error, PermissionError) and getattr(error, "winerror", None) == 32 else "error"
+        return False, LockCleanupIssue(path=path, kind=kind, reason=str(error))
+    return False, None
+
 
 CommitGuard = Callable[[Path], AbstractContextManager[None]]
 
@@ -43,36 +153,74 @@ def resolve_file_path(base_directory: Path, path: str | Path) -> Path:
 
 
 @contextmanager
-def lock_file(path: Path, *, timeout_seconds: float) -> Generator[None, None, None]:
-    """ ファイルを操作する間、同じ保存先を扱う他の処理を待機させる。
+def temporary_lock(
+    path: Path, *, timeout_seconds: float, resources: Sequence[str], purpose: str,
+) -> Generator[LockInfo, None, None]:
+    """ 取得者の情報をガードへ記録し、待機者との競合と解放時の削除を管理する。
     """
     validate_lock_timeout(timeout_seconds)
+    # 取得失敗時に他者のガードを消さず、待機中に削除・再作成された対象も再確認する。
+    lock = portalocker.TemporaryFileLock(
+        str(path), timeout=timeout_seconds, fail_when_locked=False,
+        flags=portalocker.LOCK_EX | portalocker.LOCK_NB, raise_on_release_error=True,
+    )
+    stream = cast(TextIOWrapper, lock.acquire())
+    try:
+        # 取得できた処理だけが記録を更新する。記録に失敗した場合もfinallyで解放する。
+        info = LockInfo(
+            acquired_at=datetime.now(timezone.utc), user=getpass.getuser(), host=socket.gethostname(),
+            process_id=os.getpid(), lock_id=uuid4().hex, resources=tuple(sorted(set(resources))), purpose=purpose,
+        )
+        stream.reconfigure(encoding="utf-8", newline="\n")
+        stream.seek(0)
+        stream.truncate(0)
+        stream.write(info.model_dump_json(indent=2) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+        yield info
+    finally:
+        try:
+            lock.release()
+        except PermissionError as error:
+            # Windowsで他の待機者・取得者が開いていれば、最後に閉じる処理へ削除を委ねる。
+            # 権限不足などの削除失敗は隠さず、共有違反だけを通常の引継ぎとして扱う。
+            if os.name != "nt" or error.winerror != 32:
+                raise
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # 保存対象は置換されるため、管理領域の変化しないガードをロックする。
+
+@contextmanager
+def lock_file(
+    path: Path, *, timeout_seconds: float, read_only: bool = False, purpose: str = "save",
+) -> Generator[None, None, None]:
+    """ 保存領域の排他を共有し、領域外の読取りでは入力側に管理ファイルを作らない。
+    """
+    validate_lock_timeout(timeout_seconds)
     from DataManager.storage import Storage
 
     storage = Storage.find(path.parent)
     if storage is not None:
-        with storage.file_guard(path, timeout_seconds):
+        if not read_only:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        with storage.file_guard(path, timeout_seconds, purpose="read" if read_only else purpose):
             yield
         return
 
-    # 領域外の単独ファイル利用も、データの隣へ個別の.lockを並べない。
-    directory = path.parent / ".data_manager_locks"
-    directory.mkdir(exist_ok=True)
-    bucket = int(hashlib.sha256(path.name.casefold().encode()).hexdigest()[:8], 16) % 64
-    lock_file_path = directory / f"{bucket:02}.lock"
+    if read_only:
+        # 単独の入力は実ファイルを共有ロックする。存在しない親も作成しない。
+        # JSONLの直接追記側も実ファイルを排他ロックし、途中のレコードを読ませない。
+        with portalocker.Lock(
+            str(path), mode="rb", timeout=timeout_seconds,
+            flags=portalocker.LOCK_SH | portalocker.LOCK_NB, raise_on_release_error=True,
+        ):
+            yield
+        return
 
-    # ファイルの有無は施錠状態を表さない。同じファイルを次回も使い、OSロックだけを解放する。
-    # 解放時に削除すると、待機中の処理と別のロック対象を作ってしまうため残す。
-    with portalocker.Lock(
-        str(lock_file_path),
-        mode="a",
-        timeout=timeout_seconds,
-        flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
+    # 単独保存は処理中だけ隣にガードを置き、隠し管理フォルダを増やさない。
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with temporary_lock(
+        path.with_name(path.name + ".lock"), timeout_seconds=timeout_seconds,
+        resources=(str(path.resolve()),), purpose=purpose,
     ):
-        # 呼び出し元のwithブロックをこの排他範囲で動かし、例外時もロックを解放する。
         yield
 
 
@@ -127,7 +275,15 @@ def write_file_atomically(
         # 内容を書き出して同期できた場合だけ切り替え、途中までの内容を保存先へ見せない。
         # 書出しを終えてから、編集権の確認と置換を同じ排他区間で行う。
         with commit_guard(path) if commit_guard is not None else nullcontext():
-            os.replace(temporary_file_path, path)
+            # Windowsの一時的な共有制限は、排他範囲を保ったまま短時間だけ再試行する。
+            for attempt in range(6):
+                try:
+                    os.replace(temporary_file_path, path)
+                    break
+                except PermissionError as error:
+                    if os.name != "nt" or error.winerror not in {5, 32} or attempt == 5:
+                        raise
+                    time.sleep(0.05)
     finally:
         # 成功時は置換で元の一時パスが消え、失敗時だけ一時ファイルが残る。
         temporary_file_path.unlink(missing_ok=True)

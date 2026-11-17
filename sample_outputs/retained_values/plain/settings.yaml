@@ -1,0 +1,7 @@
+threshold: 15.0
+
+retained_values:
+  operator_note: keep this note
+  zero: 0
+  disabled: false
+  empty:

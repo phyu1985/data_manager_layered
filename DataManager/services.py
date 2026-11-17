@@ -12,7 +12,8 @@ from DataManager.errors import ConfigurationError
 from DataManager.documents import MetadataValue, RowsDocument
 from DataManager.model_conversion import ModelValue
 from DataManager.repositories import ObjectRepository, RowsFileRepository
-from DataManager.waveform import WaveformArray, WaveformObject, WaveformRepository
+from DataManager.waveform import WaveformArray, WaveformRepository
+from DataManager.waveform_models import WaveformDocument
 
 ReadValue = TypeVar("ReadValue", covariant=True)
 WriteValue = TypeVar("WriteValue", contravariant=True)
@@ -199,7 +200,7 @@ class WaveformFileService:
         self._repository = repository
         self._path = Path(path)
 
-    def load(self) -> WaveformObject:
+    def load(self) -> WaveformDocument[dict[str, Any]]:
         """ 設定済みの波形ファイル全体を復元する。
         """
         return self._repository.load(self._path)

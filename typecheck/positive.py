@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, assert_type
 
 from pydantic import BaseModel
-from DataManager import FileService, FileReader, HeaderReader, ObjectRepository, RowsFileService, RowsRepository, WaveformArray, WaveformFileService, WaveformObject, WaveformOptions, WaveformRepository
+from DataManager import FileService, FileReader, HeaderReader, ObjectRepository, RowsFileService, RowsRepository, WaveformArray, WaveformFileService, WaveformDocument, WaveformOptions, WaveformRepository
 
 
 class User(BaseModel):
@@ -58,10 +58,10 @@ def waveform_examples(header_reader: HeaderReader):
     repository = WaveformRepository(
         base_directory=Path("data"), options=WaveformOptions(header_reader=header_reader),
     )
-    assert_type(repository.load("wave.bin"), WaveformObject)
+    assert_type(repository.load("wave.bin"), WaveformDocument[dict[str, Any]])
     assert_type(repository.peek("wave.bin"), WaveformArray)
     reader = FileReader(repository=repository, path="wave.bin")
-    assert_type(reader.load(), WaveformObject)
+    assert_type(reader.load(), WaveformDocument[dict[str, Any]])
     waveform_service = WaveformFileService(repository=repository, path="wave.bin")
-    assert_type(waveform_service.load(), WaveformObject)
+    assert_type(waveform_service.load(), WaveformDocument[dict[str, Any]])
     assert_type(waveform_service.peek(), WaveformArray)
