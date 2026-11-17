@@ -1,7 +1,7 @@
 """ 共有保存領域の入口と、取消可能なフォルダ編集権を管理する。
 
-    編集中は所有者情報だけを保持する。短時間のOSロックで権利変更と保存確定を
-    直列化し、失効した編集者の書込みを拒否する。SMB等での実機確認は別途必要。
+編集中は所有者情報だけを保持する。短時間のOSロックで権利変更と保存確定を
+直列化し、失効した編集者の書込みを拒否する。SMB等での実機確認は別途必要。
 """
 from __future__ import annotations
 
@@ -219,6 +219,9 @@ class Storage:
         return hashlib.sha256(f"{self._storage_id}/{self._resource(path)}".encode()).hexdigest()
 
     def _guard_path(self, path: Path, kind: str) -> Path:
+        """ 対象ごとの短時間ロックを固定数のガードへ振り分ける。
+        """
+        # 解析フォルダが増えてもガード数は増やさない。同じ枠への衝突は順番待ちになる。
         bucket = int(self._digest(path)[:8], 16) % self._GUARD_COUNT
         return self._control / "guards" / f"{kind}-{bucket:02}.lock"
 
@@ -240,6 +243,8 @@ class Storage:
             yield info
 
     def _owner_path(self, directory: Path) -> Path:
+        """ 短時間のガードとは別に、所有者情報を置く対象ごとのJSONパスを返す。
+        """
         return self._control / "editors" / f"{self._digest(directory)}.json"
 
     def _read_owner(self, directory: Path) -> EditorInfo | None:

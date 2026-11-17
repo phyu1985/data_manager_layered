@@ -48,7 +48,7 @@ def _check_type(a: Any, b: Any):
 def _matches(model: BaseModel, conditions: list[Comparison], logic: str) -> bool:
     """ 同じ対象（Recordまたは同一Item）に対する条件を評価する。
     """
-    checks = []
+    checks: list[bool] = []
     for condition in conditions:
         value = _get(model, condition.field)
         if value is None:  # != であっても不一致
@@ -64,6 +64,7 @@ def _matches(model: BaseModel, conditions: list[Comparison], logic: str) -> bool
             checks.append(bool(OPERATORS[condition.op](value, expected)))
         except (TypeError, ValueError) as exc:
             raise ReportError(f"'{condition.field}' の比較に失敗: {exc}") from exc
+
     return all(checks) if logic == "AND" else any(checks)
 
 
@@ -95,15 +96,16 @@ def _record_matches(
 def _sorted_items(record: BaseModel, sort_field: str, descending: bool) -> list[BaseModel]:
     """ 元のRecord.itemsに触れず、安定ソートした新しいリストを返す。
     """
-    items = list(_get(record, "items"))  # 元のリストを変更しない
+    items = list(_get(record, "items"))
     if not all(isinstance(item, BaseModel) for item in items):
         raise ReportError("Record.items はBaseModelのリストである必要があります")
     available = [(i, _get(item, sort_field)) for i, item in enumerate(items)]
     filled = [(i, value) for i, value in available if value is not None]
     try:
-        filled.sort(key=lambda x: x[1], reverse=descending)  # 安定ソート
+        filled.sort(key=lambda item: item[1], reverse=descending)
     except TypeError as exc:
         raise ReportError(f"Itemの並べ替えに失敗 ({sort_field}): {exc}") from exc
+
     # Noneは昇順・降順に関係なく最後、同値は元の順序を維持
     return [items[i] for i, _ in filled] + [items[i] for i, value in available if value is None]
 
@@ -111,9 +113,9 @@ def _sorted_items(record: BaseModel, sort_field: str, descending: bool) -> list[
 def _validate_fields(spec: ReportSpec, record_model: type[BaseModel], item_model: type[BaseModel]):
     """ 帳票定義のフィールド参照・キーの構成を、値の出力前に検証する。
     """
-    rec_fields = record_model.model_fields
+    record_fields = record_model.model_fields
     item_fields = item_model.model_fields
-    if "items" not in rec_fields:
+    if "items" not in record_fields:
         raise ReportError("Recordモデルにitemsフィールドが必要です")
     if spec.sort_field is not None and spec.sort_field not in item_fields:
         raise ReportError(f"Itemのソート項目 '{spec.sort_field}' がありません")
@@ -132,13 +134,13 @@ def _validate_fields(spec: ReportSpec, record_model: type[BaseModel], item_model
             if len(keys) != len(set(keys)):
                 raise ReportError(f"シート '{sheet.name}' のItemキーが重複しています")
         for col in sheet.headers + sheet.record_columns:
-            if col.field not in rec_fields or col.field == "items":
+            if col.field not in record_fields or col.field == "items":
                 raise ReportError(f"シート '{sheet.name}' のRecordフィールド '{col.field}' が不正です")
         for col in sheet.item_columns:
             if col.field not in item_fields:
                 raise ReportError(f"シート '{sheet.name}' のItemフィールド '{col.field}' がありません")
         for condition in sheet.conditions:
-            fields = rec_fields if condition.source == "record" else item_fields
+            fields = record_fields if condition.source == "record" else item_fields
             if condition.field not in fields or (condition.source == "record" and condition.field == "items"):
                 raise ReportError(f"シート '{sheet.name}' の{condition.source}条件フィールド '{condition.field}' が不正です")
 
@@ -147,8 +149,9 @@ def project(
     records: Sequence[BaseModel], spec: ReportSpec,
     record_model: type[BaseModel], item_model: type[BaseModel],
 ) -> WorkbookData:
-    """ Excel操作なしでデータを確定。何か不正なら出力前に停止。
+    """ 定義とモデルを照合し、シート別の見出し・共通値・明細を確定する。
     """
+    # フィールド参照と実際の入力型を確認し、描画へ渡せる値だけに揃える。
     _validate_fields(spec, record_model, item_model)
     for record in records:
         if not isinstance(record, record_model):
@@ -165,7 +168,7 @@ def project(
     ]
 
     # シートごとに対象を選び、共通ヘッダとRecord/Itemの表へ組み立てる。
-    sheets = []
+    sheets: list[SheetData] = []
     for sheet in spec.sheets:
         record_conditions = [c for c in sheet.conditions if c.source == "record"]
         item_conditions = [c for c in sheet.conditions if c.source == "item"]
@@ -176,7 +179,7 @@ def project(
         ]
 
         # シート上部の共通値は、選ばれた全Recordで一致するときだけ表示する。
-        headers = []
+        headers: list[HeaderData] = []
         for col in sheet.headers:
             values = [_get(record, col.field) for record, _ in chosen]
             if values and any(value != values[0] for value in values[1:]):
@@ -192,7 +195,7 @@ def project(
         key_positions = {key: index for index, key in enumerate(keys)}
 
         # 見出しの位置を確定し、各RecordのItemをその列へ配置する。
-        rows = []
+        rows: list[RowData] = []
         for record, items in chosen:
             if sheet.item_title_field is None:
                 # 従来方式: ソート済みItemを左から順に置く。

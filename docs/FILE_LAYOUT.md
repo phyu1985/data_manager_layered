@@ -50,5 +50,5 @@ attribute_blocks.pyは旧AttributeBlockSerializerの移行窓口、block_rows.py
 
 使い分けは[解析ファイルの構成](ANALYSIS_STORAGE.md)、[波形の版変換](WAVEFORM_VERSIONS.md)、[DataFrameとPresets](FRAME_AND_PRESETS.md)を参照してください。
 
-- `DataManager/serializers/hdf5_rows.py`：同じキーの行を列datasetへ保存するHdf5RowsSerializer。
+- `DataManager/serializers/hdf5_rows.py`：同じキーの行を列datasetへ保存するHdf5RowsSerializer。入れ子の列をJSONで復元し、直接／部分／分割読取にも対応。
 - `DataManager/serializers/hdf5_values.py`：波形と行一覧で共有する圧縮設定、attrs主体のメタ表現。

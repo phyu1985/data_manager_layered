@@ -21,15 +21,20 @@ class CsvOptions:
     他の項目は読書き共通。read_options / write_optionsは項目単位の合成ではなく全体の置換。
     """
 
+    # 表の区切りと列名行。columnsは読取時の置換と出力順の指定を兼ねる。
     delimiter: str = ","
     header: bool = True
     columns: tuple[str, ...] | None = None
     column_prefix: str = ""
     strip_column_names: bool = False
+
+    # セルとモデルの対応。delimiterによるセル分割と、キーの階層分割は別に扱う。
     field_separator: str = "."
     empty_as_none: bool = True
     by_alias: bool = False
     allow_trailing_empty_columns: bool = False
+
+    # 先頭説明と列名の識別。同じ#始まりでもheader_lineに合う列名は読み飛ばさない。
     comment_prefixes: tuple[str, ...] = ()
     header_line: str | None = None
 
@@ -67,7 +72,6 @@ class CsvHeaderField:
     name: str
     separator: str | None = ":"
     prefix: str = ""
-
 
     def __post_init__(self):
         """ 一項目の名前と書式だけを確認する。

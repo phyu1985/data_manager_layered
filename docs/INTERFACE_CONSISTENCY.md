@@ -6,10 +6,13 @@ FileServiceの例は互換用です。現在のアプリ構成は[保存構成�
 
 | 操作 | RowsRepository / VersionedRowsRepository |
 |---|---|
-| load(path) | list[Row]を返す |
+| load(path, row_slice=...) | list[Row]を返す。省略時は全件 |
 | save(path, rows) | Sequence[Row]を全件保存する |
-| load_document(path) | メタと行をRowsDocumentで返す |
+| load_document(path, row_slice=...) | メタ全体と選択した行をRowsDocumentで返す |
 | save_document(path, document) | メタと行を一緒に保存する |
+| iter_documents(path, chunk_size=...) | メタ付きの行を指定件数ずつ返す |
+| append(path, rows) | 既存メタを保ち、全件の一時ファイル置換で追記する |
+| update_document(path, update) | 読込から変更・保存まで一つのロックで保護する |
 
 VersionedRowsRepositoryの型引数は`[Metadata, Row]`です。版付きのload_documentは構成済みの現在メタ型を返し、明示したmetadata_modelへ変換することもできます。
 `load`もメタを検証してから行を返します。旧版を推測で読み飛ばす処理はありません。
@@ -30,7 +33,9 @@ repository.for_version(0).save_document("export.blocks", document)
 RowsDocumentRepositoryは廃止し、文書はRepositoryへ直接渡す形に統一しました。
 
 RowsFileServiceも両Repositoryに対応します。load_document(metadata_model=CaptureMetadata)で型付きメタを取得し、省略時はdictで取得します。
-VersionedRowsの追記は未対応なので、appendはConfigurationErrorです。版変換を追記で迂回しません。
+互換用RowsFileService.appendは従来のappend_jsonl専用で、版付きには使えません。
+新しいRepository.appendは通常・版付きの双方に対応し、版付きでは文書全体のcastも通します。
+HDF5の範囲読取・分割読取・アトミック追記の性能上の違いは[HDF5の利用方法](HDF5_ROWS.md)を参照してください。
 
 ## 行だけの保存とメタの省略
 

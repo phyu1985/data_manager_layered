@@ -4,7 +4,7 @@ from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-from DataManager import ObjectRepository
+from DataManager.repositories import ObjectRepository
 from Domain.models import AnalysisPresets
 
 ExternalWriter = Callable[[Path, AnalysisPresets], None]

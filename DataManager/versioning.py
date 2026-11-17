@@ -2,7 +2,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Generic, TypeVar, cast, overload
@@ -12,9 +12,8 @@ from pydantic import BaseModel, ValidationError
 from DataManager.binary_repository import BinaryRepository
 from DataManager.waveform_models import WaveformDocument, WaveformModelCodec, copy_waveform
 from DataManager.errors import ConfigurationError, SerializationError
-from DataManager.repositories import ObjectRepository
-from DataManager.repositories import RowsRepository
-from DataManager.documents import MetadataValue, RowsDocument
+from DataManager.repositories import ObjectRepository, RowsRepository
+from DataManager.documents import MetadataValue, RowsDocument, normalize_row_slice
 from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
 from DataManager.rows_models import RowModel, RowsModelCodec
 from DataManager.object_models import ObjectModelCodec
@@ -462,43 +461,105 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         version = self._converter.read_version(value)
         return RowsDocument(metadata=self._version_fields.stamp(metadata, version), rows=rows)
 
-    def load(self, path: str | Path) -> list[ModelValue]:
-        """ 現在版の行一覧を返す。メタも必要ならload_documentを使う。
+    def _decode_document(self, document: RowsDocument[DictionaryValue, DictionaryValue]) -> RowsDocument[MetadataValue, ModelValue]:
+        """ メタと行をまとめて現在版へ変換し、codecで型を確定する。
         """
-        return self.load_document(path).rows
-
-    @overload
-    def load_document(
-        self, path: str | Path, *, metadata_model: type[OtherMetadata],
-    ) -> RowsDocument[OtherMetadata, ModelValue]:
-        ...
-
-    @overload
-    def load_document(self, path: str | Path) -> RowsDocument[MetadataValue, ModelValue]:
-        ...
-
-    def load_document(
-        self, path: str | Path, *, metadata_model: type[OtherMetadata] | None = None,
-    ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[OtherMetadata, ModelValue]:
-        """ メタと行を一緒にupcastし、現在文書のcodecで復元する。
-        """
-        # メタから版を判別し、cast対象の文書直下へ内部の版番号を置く。
-        document = self._repository.load_document(path)
+        # ファイル固有の版キーを内部の共通位置へ置き、文書全体をcastする。
         payload = {
             self._converter.version_field: self._version_fields.read(document.metadata),
             "metadata": document.metadata, "rows": document.rows,
         }
-
-        # 文書全体のcastを終え、現在版のメタ名へ揃えてからモデルを生成する。
         current = self._converter.to_current(payload)
-        normalized = self._document(current)
-        document = _decode_value(self._codec, {**current, "metadata": normalized.metadata, "rows": normalized.rows})
-        if metadata_model is None:
-            return document
 
-        # 呼出側が取得するメタ型の指定は、保存用codecの構成を変更しない。
+        # codecへ渡す前に、メタの版キーも現在版の名前へ揃える。
+        normalized = self._document(current)
+        return _decode_value(self._codec, {**current, "metadata": normalized.metadata, "rows": normalized.rows})
+
+    def _encode_document(
+        self, document: RowsDocument[MetadataValue, ModelValue], version: int,
+    ) -> RowsDocument[DictionaryValue, DictionaryValue]:
+        """ 現在文書を辞書へ戻し、メタと行を出力版へ一緒に変換する。
+        """
+        current = _encode_value(self._codec, document, self._converter)
+        normalized = self._document(current)
+        current = {**current, "metadata": normalized.metadata, "rows": normalized.rows}
+
+        return self._document(self._converter.convert(current, target_version=version))
+
+    def load(self, path: str | Path, *, row_slice: slice | None = None) -> list[ModelValue]:
+        """ 全体の版変換後に指定行を返す。メタも必要ならload_documentを使う。
+        """
+        return self.load_document(path, row_slice=row_slice).rows
+
+    @overload
+    def load_document(
+        self, path: str | Path, *, metadata_model: type[OtherMetadata], row_slice: slice | None = None,
+    ) -> RowsDocument[OtherMetadata, ModelValue]:
+        ...
+
+    @overload
+    def load_document(
+        self, path: str | Path, *, row_slice: slice | None = None,
+    ) -> RowsDocument[MetadataValue, ModelValue]:
+        ...
+
+    def load_document(
+        self, path: str | Path, *, metadata_model: type[OtherMetadata] | None = None, row_slice: slice | None = None,
+    ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[OtherMetadata, ModelValue]:
+        """ 文書全体のcastを終えてから行を選び、メタと一緒に返す。
+        """
+        # 範囲の書式だけを先に確認し、実際の選択は文書全体のcast後に行う。
+        normalize_row_slice(row_slice, 0)
+
+        # castは件数や他の行を参照できるため、部分読取を変換前へ押し込まない。
+        document = self._decode_document(self._repository.load_document(path))
+        selection = normalize_row_slice(row_slice, len(document.rows))
+        selected = RowsDocument(metadata=document.metadata, rows=document.rows[selection])
+        if metadata_model is None:
+            return selected
+
+        # 呼出時のメタ型指定は、保存用codecを変更しない。
         metadata = ModelBinding(type(document.metadata)).to_dict(document.metadata, by_alias=False)
-        return RowsDocument(metadata=ModelBinding(metadata_model).restore_value(metadata), rows=document.rows)
+        return RowsDocument(metadata=ModelBinding(metadata_model).restore_value(metadata), rows=selected.rows)
+
+    def iter_documents(
+        self, path: str | Path, *, chunk_size: int = 1000,
+    ) -> Generator[RowsDocument[MetadataValue, ModelValue], None, None]:
+        """ castが参照する全体を保持し、現在版へ変換してから分割する。
+        """
+        if type(chunk_size) is not int or chunk_size <= 0:
+            raise ValueError("chunk_sizeには正の整数を指定してください")
+        document = self.load_document(path)
+        for start in range(0, len(document.rows), chunk_size):
+            yield RowsDocument(metadata=document.metadata, rows=document.rows[start:start + chunk_size])
+
+    def update_document(
+        self, path: str | Path,
+        update: Callable[[RowsDocument[MetadataValue, ModelValue]], RowsDocument[MetadataValue, ModelValue]],
+    ):
+        """ 現在モデルを変更し、元の保存版へ戻すまで同じロックで保護する。
+
+        保存版が設定と異なるファイルは更新しない。update内からRepositoryのI/Oを呼ばない。
+        """
+        version = _output_version(None, self._target_version, self._converter)
+
+        def convert_and_update(raw: RowsDocument[DictionaryValue, DictionaryValue]) -> RowsDocument[DictionaryValue, DictionaryValue]:
+            # 古い決定版を、更新に伴って現在の保存版へ上書きしない。
+            if self._version_fields.read(raw.metadata) != version:
+                raise ConfigurationError("更新先と出力版が異なります。別ファイルへsave_documentしてください")
+            current = self._decode_document(raw)
+            return self._encode_document(update(current), version)
+
+        # 読取からcast・変更・保存までを、元のRepositoryの一つのロックで保護する。
+        self._repository.update_document(path, convert_and_update)
+
+    def append(self, path: str | Path, rows: Iterable[ModelValue]):
+        """ 元の保存版を保って行を追加する。全件の変換と保存を一つのロックで保護する。
+        """
+        added = list(rows)
+        if not added:
+            return
+        self.update_document(path, lambda document: RowsDocument(metadata=document.metadata, rows=[*document.rows, *added]))
 
     def save(
         self, path: str | Path, rows: Sequence[ModelValue], *, overwrite: bool = False,
@@ -526,18 +587,11 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         if metadata_by_alias:
             raise ConfigurationError("版付きメタの出力名変更はcastで指定してください。metadata_by_aliasはFalseです")
 
-        # 保存版を選び、codecが返した現在版の辞書を確認する。
         version = _output_version(target_version, self._target_version, self._converter)
         current_document = cast(RowsDocument[MetadataValue, ModelValue], document)
-        current = _encode_value(self._codec, current_document, self._converter)
+        converted = self._encode_document(current_document, version)
+        self._repository.save_document(path, converted, overwrite=overwrite)
 
-        # castへ渡す前にもメタの版を揃え、保存版への変換を文書全体へ適用する。
-        normalized = self._document(current)
-        current = {**current, "metadata": normalized.metadata, "rows": normalized.rows}
-        converted = self._converter.convert(current, target_version=version)
-
-        # 出力版に合うメタと行を、一つのファイルとして保存する。
-        self._repository.save_document(path, self._document(converted), overwrite=overwrite)
 
 
 class VersionedWaveformRepository(Generic[MetadataValue]):

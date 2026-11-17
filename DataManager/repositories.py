@@ -5,8 +5,8 @@ ModelBindingが辞書とモデルを相互変換する。業務フィールド�
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from contextlib import nullcontext
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from contextlib import closing, nullcontext
 import os
 from pathlib import Path
 from typing import Any, Protocol, cast, overload, runtime_checkable
@@ -15,7 +15,7 @@ import portalocker
 from pydantic import ValidationError
 from typing_extensions import Generic, TypeVar
 
-from DataManager.documents import MetadataValue, RowsDocument
+from DataManager.documents import MetadataValue, RowsDocument, normalize_row_slice
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.file_io import CommitGuard, lock_file, read_last_nonblank_line, resolve_file_path, validate_lock_timeout, write_file_atomically
 from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
@@ -322,76 +322,97 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
 
         return target_path, serializer
 
-    def _read_content(self, path: Path, serializer: RowsSerializer[Any]) -> str | bytes:
-        """ ロック下で読んだ内容を、形式が要求するstrまたはbytesへ揃える。
+    def _read_document(
+        self, path: Path, serializer: RowsSerializer[Any], row_slice: slice | None = None,
+    ) -> RowsDocument[dict[str, Any], ModelValue]:
+        """ 呼出側のロック下で一つの文書を読む。HDF5だけはdatasetから範囲を選択する。
         """
-        with lock_file(path, timeout_seconds=self._lock_timeout_seconds, read_only=True):
-            content = path.read_bytes()
-        return content.decode(serializer.encoding) if serializer.encoding is not None else content
+        if isinstance(serializer, Hdf5RowsSerializer):
+            return serializer.load_file(path, self._model_binding, row_slice=row_slice)
 
-    def _write_content(
-        self, path: Path, serializer: RowsSerializer[Any], content: str | bytes, *, overwrite: bool,
+        # テキスト形式は全件を復元してから選ぶ。メタは文書全体の値を保つ。
+        content = path.read_bytes()
+        serialized = content.decode(serializer.encoding) if serializer.encoding is not None else content
+        document = serializer.loads_document(serialized, self._model_binding)
+        selection = normalize_row_slice(row_slice, len(document.rows))
+        return RowsDocument(metadata=document.metadata, rows=document.rows[selection])
+
+    def _write_rows(
+        self, path: Path, serializer: RowsSerializer[Any], rows: Sequence[ModelValue], metadata: dict[str, Any] | None,
     ):
-        """ テキストだけをencodeし、全形式を同じ排他・アトミック保存へ渡す。
+        """ 呼出側のロック下で一時ファイルを完成させ、編集権を確認して置き換える。
         """
+        if isinstance(serializer, Hdf5RowsSerializer):
+            # HDF5は一時ファイルへ直接書き、完成したbytesの二重保持を避ける。
+            write_file_atomically(
+                path, lambda stream: serializer.dump_to(stream, rows, self._model_binding, metadata=metadata or {}),
+                commit_guard=self._commit_guard,
+            )
+            return
+
+        # 行だけの保存と文書保存は区別し、JSONL等の既存の出力構造を保つ。
+        content = (
+            serializer.dumps(rows, self._model_binding) if metadata is None
+            else serializer.dumps_document(rows, self._model_binding, metadata=metadata)
+        )
         if isinstance(content, str):
             if serializer.encoding is None:
                 raise ConfigurationError("文字列を返すSerializerにはencodingが必要です")
             content = content.encode(serializer.encoding)
+        write_file_atomically(path, content, commit_guard=self._commit_guard)
+
+    def _save_rows(
+        self, path: Path, serializer: RowsSerializer[Any], rows: Sequence[ModelValue], metadata: dict[str, Any] | None, *, overwrite: bool,
+    ):
+        """ 全件保存では、上書き許可の確認から置換まで同じロックを保持する。
+        """
         with lock_file(path, timeout_seconds=self._lock_timeout_seconds):
             if path.exists() and not overwrite:
                 raise FileExistsError(f"上書きは明示的な許可が必要です: {path}")
-            write_file_atomically(path, content, commit_guard=self._commit_guard)
+            self._write_rows(path, serializer, rows, metadata)
 
-    def load(self, path: str | Path) -> list[ModelValue]:
-        """ 一覧ファイルを読み、指定モデルまたはdictのリストへ復元する。
+    def load(self, path: str | Path, *, row_slice: slice | None = None) -> list[ModelValue]:
+        """ 一覧または指定行を返す。HDF5は必要な行だけをファイルから読む。
         """
-        # パスと形式を先に確定し、この後は同じSerializerで文字コードと復元を揃える。
-        target_path, serializer = self._resolve_path_and_serializer(path)
-
-        # テキストだけをdecodeし、HDF5などのバイナリはbytesのまま渡す。
-        serialized_text = self._read_content(target_path, serializer)
-
-        # 読み取った内容は固定されているため、時間のかかる解析・検証はロック解放後に行う。
-        return serializer.loads(serialized_text, self._model_binding)
+        target, serializer = self._resolve_path_and_serializer(path)
+        # 範囲指定の誤りは、ファイルを開く前に通知する。
+        normalize_row_slice(row_slice, 0)
+        with lock_file(target, timeout_seconds=self._lock_timeout_seconds, read_only=True):
+            return self._read_document(target, serializer, row_slice).rows
 
     def save(self, path: str | Path, rows: Sequence[ModelValue], *, overwrite: bool = False):
-        """ メタ情報を含む一覧全体を保存する。既存更新はoverwrite=Trueで許可する。
+        """ 一覧全体を保存する。既存更新はoverwrite=Trueで許可する。
         """
-        target_path, serializer = self._resolve_path_and_serializer(path)
-
-        # 現在の形式は既存内容を参照しない。変換エラーでは保存先へ触れないよう先に済ませる。
-        serialized_content = serializer.dumps(rows, self._model_binding)
-
-        self._write_content(target_path, serializer, serialized_content, overwrite=overwrite)
+        target, serializer = self._resolve_path_and_serializer(path)
+        self._save_rows(target, serializer, rows, None, overwrite=overwrite)
 
     @overload
     def load_document(
-        self, path: str | Path, *, metadata_model: type[MetadataValue],
+        self, path: str | Path, *, metadata_model: type[MetadataValue], row_slice: slice | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue]:
         ...
 
     @overload
-    def load_document(self, path: str | Path) -> RowsDocument[RepositoryMetadata, ModelValue]:
+    def load_document(
+        self, path: str | Path, *, row_slice: slice | None = None,
+    ) -> RowsDocument[RepositoryMetadata, ModelValue]:
         ...
 
     def load_document(
-        self, path: str | Path, *, metadata_model: type[MetadataValue] | None = None,
+        self, path: str | Path, *, metadata_model: type[MetadataValue] | None = None, row_slice: slice | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[RepositoryMetadata, ModelValue]:
-        """ メタと本文を一度に読み、構築時のメタ型へ復元する。呼出時の指定はその回だけ優先。
+        """ メタ全体と指定行を読み、構築時または呼出時のメタ型へ復元する。
         """
-        target_path, serializer = self._resolve_path_and_serializer(path)
-        # テキストだけをdecodeし、HDF5などのバイナリはbytesのまま渡す。
-        serialized_text = self._read_content(target_path, serializer)
+        target, serializer = self._resolve_path_and_serializer(path)
+        # 範囲指定の誤りは、ファイルを開く前に通知する。
+        normalize_row_slice(row_slice, 0)
+        with lock_file(target, timeout_seconds=self._lock_timeout_seconds, read_only=True):
+            document = self._read_document(target, serializer, row_slice)
 
-        # メタと本文を別々に読み直すと、途中の更新により異なる版の値が混ざってしまう。
-        document = serializer.loads_document(serialized_text, self._model_binding)
-        # 本文の復元は完了している。構築済みの型か、今回指定した型でメタを検証する。
+        # 本文の型はSerializer、メタの型はRepositoryの設定で確定する。
         try:
             if metadata_model is None:
-                return RowsDocument(
-                    metadata=self._metadata_binding.restore_value(document.metadata), rows=document.rows,
-                )
+                return RowsDocument(metadata=self._metadata_binding.restore_value(document.metadata), rows=document.rows)
             return RowsDocument(metadata=ModelBinding(metadata_model).restore_value(document.metadata), rows=document.rows)
         except (ValidationError, SerializationError) as error:
             raise SerializationError(f"メタ情報のモデル検証に失敗しました: {error}") from error
@@ -402,13 +423,62 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
     ):
         """ メタと本文を一体で保存する。変換失敗時には既存ファイルへ触れない。
         """
-        target_path, serializer = self._resolve_path_and_serializer(path)
-        # 本文と同じ変換担当へ委譲し、Repositoryにdictとモデルの分岐を増やさない。
+        target, serializer = self._resolve_path_and_serializer(path)
         metadata = ModelBinding(type(document.metadata)).to_dict(document.metadata, by_alias=metadata_by_alias)
-        serialized_content = serializer.dumps_document(
-            document.rows, self._model_binding, metadata=metadata,
-        )
-        self._write_content(target_path, serializer, serialized_content, overwrite=overwrite)
+        self._save_rows(target, serializer, document.rows, metadata, overwrite=overwrite)
+
+    def iter_documents(
+        self, path: str | Path, *, chunk_size: int = 1000,
+    ) -> Generator[RowsDocument[RepositoryMetadata, ModelValue], None, None]:
+        """ メタ付きの行を分割して返す。HDF5は反復中だけ読取ファイルとロックを保持する。
+
+        途中で終了する場合はcontextlib.closingでイテレーターを閉じる。
+        他の形式は全件を読み終えてから分割する。
+        """
+        if type(chunk_size) is not int or chunk_size <= 0:
+            raise ValueError("chunk_sizeには正の整数を指定してください")
+        target, serializer = self._resolve_path_and_serializer(path)
+        if isinstance(serializer, Hdf5RowsSerializer):
+            with (
+                lock_file(target, timeout_seconds=self._lock_timeout_seconds, read_only=True),
+                closing(serializer.iter_file(target, self._model_binding, chunk_size=chunk_size)) as chunks,
+            ):
+                for document in chunks:
+                    yield RowsDocument(metadata=self._metadata_binding.restore_value(document.metadata), rows=document.rows)
+            return
+
+        document = self.load_document(path)
+        for start in range(0, len(document.rows), chunk_size):
+            yield RowsDocument(metadata=document.metadata, rows=document.rows[start:start + chunk_size])
+
+    def update_document(
+        self, path: str | Path,
+        update: Callable[[RowsDocument[RepositoryMetadata, ModelValue]], RowsDocument[RepositoryMetadata, ModelValue]],
+    ):
+        """ 既存文書を読んで変更し、保存するまで一つのロックで保護する。
+
+        updateは受け取った文書から新しい文書を返す。同じRepositoryのI/Oを中から呼ばない。
+        """
+        target, serializer = self._resolve_path_and_serializer(path)
+        with lock_file(target, timeout_seconds=self._lock_timeout_seconds, purpose="update"):
+            # 読取と置換の間へ別端末の保存が割り込まないよう、全過程を同じ排他区間に置く。
+            raw = self._read_document(target, serializer)
+            current = RowsDocument(metadata=self._metadata_binding.restore_value(raw.metadata), rows=raw.rows)
+            changed = update(current)
+            metadata = ModelBinding(type(changed.metadata)).to_dict(changed.metadata, by_alias=False)
+            self._write_rows(target, serializer, changed.rows, metadata)
+
+    def append(self, path: str | Path, rows: Iterable[ModelValue]):
+        """ 既存のメタを保って行を追加する。失敗時に備え、全件を一時ファイルへ書き直す。
+
+        新規作成はsave / save_documentを使う。JSONLで直接追記を優先する場合はappend_jsonlを使う。
+        """
+        added = list(rows)
+        if not added:
+            return
+
+        # 新規作成はせず、保存済みのメタを引き継いで行だけを増やす。
+        self.update_document(path, lambda document: RowsDocument(metadata=document.metadata, rows=[*document.rows, *added]))
 
     def append_jsonl(self, path: str | Path, rows: Iterable[ModelValue]):
         """ 既存のJSONLへ、指定型の行を末尾追加する。

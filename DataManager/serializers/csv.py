@@ -52,12 +52,15 @@ class CsvSerializer:
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("CSVは単一モデルまたはdict一覧に対応します")
 
-    def _validate_columns(self, columns: Sequence[str]):
+    @staticmethod
+    def _validate_columns(columns: Sequence[str], *, field_separator: str):
+        """ 読込・保存で同じ列名規則を使い、階層の衝突も値の変換前に検出する。
+        """
         if not columns or any(not column.strip() for column in columns) or len(set(columns)) != len(columns):
             raise SerializationError("CSVの列名は空欄・重複のない1個以上を指定してください")
 
         # 値を入れる前に、親の列aと子の列a.bが共存していないか確認する。
-        unflatten_fields(dict.fromkeys(columns), separator=self._write_options.field_separator)
+        unflatten_fields(dict.fromkeys(columns), separator=field_separator)
 
     def _columns_for_empty_models(
         self, model_class: type[Any], prefix: str = "", *,
@@ -134,7 +137,7 @@ class CsvSerializer:
                 columns = self._columns_for_empty_models(model_binding.model_classes[0])
 
         # 確定した列で、全行の値を漏れなく保存できるか確認する。
-        self._validate_columns(columns)
+        self._validate_columns(columns, field_separator=self._write_options.field_separator)
         if any(set(row) - set(columns) for row in flattened_rows):
             raise SerializationError("指定したCSV列に含まれない値があります")
 
@@ -241,11 +244,13 @@ class CsvSerializer:
         self.validate_model_configuration(model_binding)
         options = self._read_options
         delimiter = options.delimiter
+
         # 空行の後ろに列名がある既存書式も読めるよう、先頭の空行だけを取り除く。
         stream = StringIO(serialized_text, newline="")
         first = stream.readline()
         while first and not first.strip():
             first = stream.readline()
+
         # 列名行を照合し、接頭辞や末尾の付記を外して表の読取に備える。
         if options.header_line is not None:
             matched = self._match_header_line(first)
@@ -257,6 +262,7 @@ class CsvSerializer:
             if not first.startswith(options.column_prefix):
                 raise SerializationError("CSVの列名行にcolumn_prefixがありません")
             first = first[len(options.column_prefix):]
+
         serialized_text = first + stream.read()
         reader = csv.reader(StringIO(serialized_text, newline=""), delimiter=delimiter, skipinitialspace=delimiter == " ", strict=True)
         try:
@@ -272,9 +278,7 @@ class CsvSerializer:
             else:
                 columns = list(options.columns or ())
 
-            if not columns or any(not name.strip() for name in columns) or len(set(columns)) != len(columns):
-                raise SerializationError("CSVの列名が空欄・重複、または未指定です")
-            unflatten_fields(dict.fromkeys(columns), separator=options.field_separator)
+            self._validate_columns(columns, field_separator=options.field_separator)
 
             # セル数を照合し、列の階層を戻してから一件ずつモデルで検証する。
             restored_values: list[ModelValue] = []
@@ -282,6 +286,7 @@ class CsvSerializer:
             for cells in reader:
                 if not cells or (delimiter == " " and cells == [""] and not physical_lines[reader.line_num - 1].strip()):
                     continue
+
                 # 期待列数の内側にある空値は保持し、明示された余剰の末尾空セルだけを除く。
                 if options.allow_trailing_empty_columns and len(cells) > len(columns):
                     extras = cells[len(columns):]

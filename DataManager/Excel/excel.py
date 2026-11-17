@@ -33,6 +33,8 @@ def _set_value(cell, value):
 
 
 def render_code(data: WorkbookData) -> Workbook:
+    """ 空のWorkbookへ、配置済みのシートデータを描画する。
+    """
     wb = Workbook()
     default_sheet = wb.active
     if default_sheet is not None:
@@ -51,6 +53,8 @@ def _style_header(cell, *, dark: bool = False):
 
 
 def _render_code_sheet(ws: Worksheet, sheet: SheetData):
+    """ 共通情報・二段見出し・明細を順に置き、最後に表示と印刷設定を整える。
+    """
     # 上部の共通情報を先に描画し、その下に表の見出しと明細を配置する。
     for idx, header in enumerate(sheet.headers, start=1):
         title_cell, value_cell = ws.cell(idx, 1), ws.cell(idx, 2)
@@ -60,34 +64,35 @@ def _render_code_sheet(ws: Worksheet, sheet: SheetData):
         value_cell.alignment = Alignment(vertical="center")
         ws.row_dimensions[idx].height = 23
 
-    top = len(sheet.headers) + 1
-    lower = top + 1
-    start_row = lower + 1
-    n_rec = len(sheet.record_headings)
-    n_item = len(sheet.item_headings)
+    title_row = len(sheet.headers) + 1
+    heading_row = title_row + 1
+    data_row = heading_row + 1
+    record_width = len(sheet.record_headings)
+    item_width = len(sheet.item_headings)
+    column_count = record_width + item_width * len(sheet.item_titles)
 
     for idx, label in enumerate(sheet.record_headings, start=1):
-        cell = ws.cell(top, idx)
+        cell = ws.cell(title_row, idx)
         _set_value(cell, label)
         _style_header(cell, dark=True)
-        ws.merge_cells(start_row=top, start_column=idx, end_row=lower, end_column=idx)
+        ws.merge_cells(start_row=title_row, start_column=idx, end_row=heading_row, end_column=idx)
     for k, title in enumerate(sheet.item_titles):
-        first = n_rec + k*n_item + 1
-        last = first + n_item - 1
-        cell = ws.cell(top, first)
+        first_col = record_width + k*item_width + 1
+        last_col = first_col + item_width - 1
+        cell = ws.cell(title_row, first_col)
         _set_value(cell, title)
         _style_header(cell, dark=True)
-        if first < last:
-            ws.merge_cells(start_row=top, start_column=first, end_row=top, end_column=last)
+        if first_col < last_col:
+            ws.merge_cells(start_row=title_row, start_column=first_col, end_row=title_row, end_column=last_col)
         for offset, heading in enumerate(sheet.item_headings):
-            c = ws.cell(lower, first + offset)
+            c = ws.cell(heading_row, first_col + offset)
             _set_value(c, heading)
             _style_header(c)
 
     # Record列の右にItemブロックを並べ、欠けた値は空セルとして残す。
-    for i, row in enumerate(sheet.rows, start=start_row):
+    for i, row in enumerate(sheet.rows, start=data_row):
         all_values = row.record_values + [value for item in row.item_values for value in item]
-        for col in range(1, n_rec + n_item*len(sheet.item_titles) + 1):
+        for col in range(1, column_count + 1):
             cell = ws.cell(i, col)
             _set_value(cell, all_values[col-1] if col <= len(all_values) else None)
             cell.border = TABLE_BORDER
@@ -95,11 +100,11 @@ def _render_code_sheet(ws: Worksheet, sheet: SheetData):
         ws.row_dimensions[i].height = 21
 
     # 内容の配置後に列幅・固定位置・印刷範囲を整える。
-    for col in range(1, n_rec + n_item*len(sheet.item_titles) + 1):
-        ws.column_dimensions[get_column_letter(col)].width = 20 if col <= n_rec else 15
-    ws.row_dimensions[top].height = 26
-    ws.row_dimensions[lower].height = 23
-    ws.freeze_panes = f"A{start_row}"
+    for col in range(1, column_count + 1):
+        ws.column_dimensions[get_column_letter(col)].width = 20 if col <= record_width else 15
+    ws.row_dimensions[title_row].height = 26
+    ws.row_dimensions[heading_row].height = 23
+    ws.freeze_panes = f"A{data_row}"
     ws.sheet_view.showGridLines = False
     ws.print_options.horizontalCentered = True
     page_settings = ws.sheet_properties.pageSetUpPr
@@ -142,7 +147,8 @@ def _paste(ws: Worksheet, row: int, col: int, snap: dict):
 
 
 def _check_empty(ws: Worksheet, start_row: int, end_row: int, start_col: int, end_col: int):
-    # 既存値や結合セルを上書きしない。書式のみ設定済みの空セルは許容。
+    """ 見本の展開先に値・結合がないか確認する。書式だけのセルは許容する。
+    """
     for row in ws.iter_rows(min_row=start_row, max_row=end_row,
                             min_col=start_col, max_col=end_col):
         for cell in row:
@@ -214,8 +220,8 @@ def _render_template_sheet(ws: Worksheet, sheet: SheetData, place: Placement):
     for field, positions in place.header_cells.items():
         for row, col in positions:
             _set_value(ws.cell(row, col), headers_by_field[field])
+
     # 一覧の値。Item数が少ないRecordの残り枠は空欄にする。
-    record_width = len(place.record_cols)
     for index, row in enumerate(sheet.rows):
         target = data_row + index
         for col, value in zip(place.record_cols, row.record_values):
@@ -236,6 +242,8 @@ def _render_template_sheet(ws: Worksheet, sheet: SheetData, place: Placement):
 
 
 def render_template(wb: Workbook, data: WorkbookData, placements: dict[str, Placement]) -> Workbook:
+    """ 検証済みの配置へ各シートを描画し、設定専用シートを除いて返す。
+    """
     for sheet in data.sheets:
         _render_template_sheet(wb[sheet.name], sheet, placements[sheet.name])
     wb.remove(wb["__report__"])

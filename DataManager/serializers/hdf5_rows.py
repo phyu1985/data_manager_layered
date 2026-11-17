@@ -2,24 +2,28 @@
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from io import BytesIO
-from typing import Any, cast
+import json
+from pathlib import Path
+from typing import Any, BinaryIO, cast
 
 import numpy as np
 
-from DataManager.documents import RowsDocument
+from DataManager.documents import RowsDocument, normalize_row_slice
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.model_conversion import ModelBinding, ModelValue
 from DataManager.serializers.arrays import ArrayValue
+from DataManager.serializers.json import parse_json_value
 from DataManager.serializers.hdf5_values import Hdf5DumpOptions, get_h5py, read_metadata, validate_hdf5_name, write_metadata
 
 
 class Hdf5RowsSerializer:
-    """ 本文は単一値の列、メタはattrs主体で保持し、モデルの復元はModelBindingへ任せる。
+    """ 本文は列dataset、メタはattrs主体で保持し、モデルの復元はModelBindingへ任せる。
 
     Noneの位置はnullsへ分け、0・False・空文字・NaNと混同しない。
-    list / 子dict / 任意オブジェクトは本文のセルへ暗黙に文字列化しない。
+    子dict / listの列にはJSONの印を付け、通常の文字列列と区別して復元する。
+    任意オブジェクトの暗黙の文字列化は行わない。
     """
 
     def __init__(self, *, dump_options: Hdf5DumpOptions | None = None):
@@ -55,7 +59,7 @@ class Hdf5RowsSerializer:
             return np.asarray([False if value is None else value for value in values], dtype=np.bool_)
         if types == {int}:
             low, high = min(present), max(present)
-            if low < -(2**63) or high >= 2**64 or low < 0 and high >= 2**63:
+            if low < -(2**63) or high >= 2**64 or (low < 0 and high >= 2**63):
                 raise SerializationError(f"列{name}: HDF5の64bit整数へ損失なく保存できません")
             dtype = np.uint64 if high >= 2**63 else np.int64
             return np.asarray([0 if value is None else value for value in values], dtype=dtype)
@@ -64,6 +68,25 @@ class Hdf5RowsSerializer:
                 raise SerializationError(f"列{name}: intとfloatの混在で整数の桁落ちが生じます")
             return np.asarray([0.0 if value is None else value for value in values], dtype=np.float64)
         raise SerializationError(f"列{name}: int・float・bool・str・Noneの単一値で揃えてください")
+
+    def _encode_column(self, name: str, values: list[Any]) -> tuple[ArrayValue, bool]:
+        """ 入れ子の列だけJSONへ変換し、復元用の印を呼出側へ返す。
+        """
+        present = [value for value in values if value is not None]
+        structured = any(isinstance(value, (dict, list)) for value in present)
+        if not structured:
+            return self._column_array(name, values), False
+        if not all(isinstance(value, (dict, list)) for value in present):
+            raise SerializationError(f"列{name}: 子dict・listと単一値は混在できません")
+
+        encoded: list[str | None] = []
+        for value in values:
+            text = json.dumps(value, ensure_ascii=False, allow_nan=False)
+            # intキーやtupleを勝手に変換してしまうJSONの補正も、保存前に検出する。
+            if parse_json_value(text) != value:
+                raise SerializationError(f"列{name}: JSONで元の構造を保持できません")
+            encoded.append(text if value is not None else None)
+        return self._column_array(name, encoded), True
 
     def _write(self, file: Any, rows: list[dict[str, Any]], metadata: dict[str, Any]):
         """ メタ・本文・欠損位置を役割で分け、同じキーの各行を列へ並べ替える。
@@ -82,13 +105,15 @@ class Hdf5RowsSerializer:
         for name in columns:
             validate_hdf5_name(name)
             values = [row[name] for row in rows]
-            array = self._column_array(name, values)
-            data.create_dataset(name, data=array, **self._options.dataset_kwargs())
+            array, structured = self._encode_column(name, values)
+            dataset = data.create_dataset(name, data=array, **self._options.dataset_kwargs())
+            if structured:
+                dataset.attrs["encoding"] = "json"
             mask = np.asarray([value is None for value in values], dtype=np.bool_)
             if mask.any():
                 nulls.create_dataset(name, data=mask, **self._options.dataset_kwargs())
 
-    def _read(self, file: Any) -> RowsDocument[dict[str, Any], dict[str, Any]]:
+    def _read(self, file: Any, row_slice: slice | None = None) -> RowsDocument[dict[str, Any], dict[str, Any]]:
         """ 列と欠損位置を照合してから、元の行の順序でdict一覧へ戻す。
         """
         h5py = get_h5py()
@@ -105,7 +130,10 @@ class Hdf5RowsSerializer:
         count = int(cast(Any, count))
         if set(nulls.keys()) - set(data.keys()):
             raise SerializationError("本文にない列の欠損情報があります")
-        rows: list[dict[str, Any]] = [{} for _ in range(count)]
+
+        # 必要な行の入れ物だけを確保し、本文と欠損マスクへ同じ範囲を適用する。
+        selection = normalize_row_slice(row_slice, count)
+        rows: list[dict[str, Any]] = [{} for _ in range(selection.start, selection.stop, selection.step)]
 
         for name in data:
             if not isinstance(data.get(name, getlink=True), h5py.HardLink) or not isinstance(data[name], h5py.Dataset):
@@ -113,33 +141,92 @@ class Hdf5RowsSerializer:
             dataset = data[name]
             if dataset.shape != (count,) or dataset.dtype.kind not in "biufS":
                 raise SerializationError(f"列{name}: 行数または値の型が不正です")
-            values = dataset.asstr()[()].tolist() if dataset.dtype.kind == "S" else dataset[()].tolist()
+            encoding = dataset.attrs.get("encoding", "native")
+            if encoding not in ("native", "json") or (encoding == "json" and dataset.dtype.kind != "S"):
+                raise SerializationError(f"列{name}: 不明な値の格納方法です")
+
+            # 列の値を読み、同じ範囲の欠損マスクでNoneを戻す。
+            values = dataset.asstr()[selection].tolist() if dataset.dtype.kind == "S" else dataset[selection].tolist()
             if name in nulls:
                 if not isinstance(nulls.get(name, getlink=True), h5py.HardLink) or not isinstance(nulls[name], h5py.Dataset):
                     raise SerializationError(f"列{name}: 欠損情報にはdatasetが必要です")
                 mask = nulls[name]
                 if mask.shape != (count,) or mask.dtype.kind != "b":
                     raise SerializationError(f"列{name}: 欠損情報が本文と一致しません")
-                values = [None if missing else value for value, missing in zip(values, mask[()].tolist(), strict=True)]
+                values = [None if missing else value for value, missing in zip(values, mask[selection].tolist(), strict=True)]
+
+            if encoding == "json":
+                # 印の付いた列だけを構造へ戻し、通常の文字列はそのまま保持する。
+                values = [parse_json_value(value) if value is not None else None for value in values]
+                if any(value is not None and not isinstance(value, (dict, list)) for value in values):
+                    raise SerializationError(f"列{name}: JSON列には子dict・listが必要です")
             for row, value in zip(rows, values, strict=True):
                 row[name] = value
         return RowsDocument(metadata=metadata, rows=rows)
+
+    def _restore_rows(
+        self, document: RowsDocument[dict[str, Any], dict[str, Any]], model_binding: ModelBinding[ModelValue],
+    ) -> RowsDocument[dict[str, Any], ModelValue]:
+        """ ファイル・bytesのどちらから読んでも同じモデル検証を通す。
+        """
+        return RowsDocument(metadata=document.metadata, rows=[model_binding.restore_value(row) for row in document.rows])
+
+    def load_file(
+        self, path: Path, model_binding: ModelBinding[ModelValue], *, row_slice: slice | None = None,
+    ) -> RowsDocument[dict[str, Any], ModelValue]:
+        """ 必要な行だけをdatasetから読み、ファイル全体のbytes化を省く。
+        """
+        self.validate_model_configuration(model_binding)
+        try:
+            with get_h5py().File(path, "r") as file:
+                document = self._read(file, row_slice)
+            return self._restore_rows(document, model_binding)
+        except FileNotFoundError:
+            raise
+        except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
+            raise SerializationError(f"HDF5の行一覧を読み込めません: {error}") from error
+
+    def iter_file(
+        self, path: Path, model_binding: ModelBinding[ModelValue], *, chunk_size: int,
+    ) -> Generator[RowsDocument[dict[str, Any], ModelValue], None, None]:
+        """ 一つの読取ファイルから行を分割取得する。呼出側が反復中のロックを保持する。
+        """
+        self.validate_model_configuration(model_binding)
+        if type(chunk_size) is not int or chunk_size <= 0:
+            raise ValueError("chunk_sizeには正の整数を指定してください")
+        try:
+            with get_h5py().File(path, "r") as file:
+                # 本文を取得せず構造を確かめ、同じファイルの範囲を順に読む。
+                self._read(file, slice(0, 0))
+                count = int(file["rows"].attrs["row_count"])
+                for start in range(0, count, chunk_size):
+                    yield self._restore_rows(self._read(file, slice(start, start + chunk_size)), model_binding)
+        except FileNotFoundError:
+            raise
+        except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
+            raise SerializationError(f"HDF5の行一覧を分割読込できません: {error}") from error
+
+    def dump_to(
+        self, stream: BinaryIO, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
+    ):
+        """ Repositoryの一時ファイルへ直接書き、完成したbytesの二重保持を省く。
+        """
+        self.validate_model_configuration(model_binding)
+        try:
+            records = [model_binding.to_dict(row, by_alias=False) for row in rows]
+            with get_h5py().File(stream, "w") as file:
+                self._write(file, records, metadata)
+        except (OSError, TypeError, ValueError, OverflowError) as error:
+            raise SerializationError(f"HDF5の行一覧を書き出せません: {error}") from error
 
     def dumps_document(
         self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
     ) -> bytes:
         """ モデルを辞書へ揃え、HDF5バイト列を生成する。
         """
-        self.validate_model_configuration(model_binding)
-        h5py = get_h5py()
         stream = BytesIO()
-        try:
-            records = [model_binding.to_dict(row, by_alias=False) for row in rows]
-            with h5py.File(stream, "w") as file:
-                self._write(file, records, metadata)
-            return stream.getvalue()
-        except (OSError, TypeError, ValueError, OverflowError) as error:
-            raise SerializationError(f"HDF5の行一覧を書き出せません: {error}") from error
+        self.dump_to(stream, rows, model_binding, metadata=metadata)
+        return stream.getvalue()
 
     def loads_document(
         self, serialized_text: bytes, model_binding: ModelBinding[ModelValue],
@@ -151,10 +238,7 @@ class Hdf5RowsSerializer:
         try:
             with h5py.File(BytesIO(serialized_text), "r") as file:
                 document = self._read(file)
-            return RowsDocument(
-                metadata=document.metadata,
-                rows=[model_binding.restore_value(row) for row in document.rows],
-            )
+            return self._restore_rows(document, model_binding)
         except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
             raise SerializationError(f"HDF5の行一覧を読み込めません: {error}") from error
 

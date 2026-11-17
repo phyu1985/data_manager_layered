@@ -58,6 +58,38 @@ def sample_rows(directory: Path):
     print("Models:", document.rows)
 
 
+class Attribute(BaseModel):
+    name: str
+    value: float
+
+
+class StructuredReading(BaseModel):
+    index: int
+    attrs: list[Attribute] | None
+    context: dict[str, str]
+
+
+def sample_nested_rows(directory: Path):
+    """ 子モデル・list・dictを復元し、同じファイルへ追記して指定行を読む。
+    """
+    repository = RowsRepository(model=StructuredReading, metadata_model=Metadata, base_directory=directory)
+    first = StructuredReading(index=1, attrs=[], context={"note": "初回"})
+    second = StructuredReading(index=2, attrs=None, context={})
+    third = StructuredReading(index=3, attrs=[Attribute(name="length", value=2.5)], context={"note": "追記"})
+    repository.save_document("nested.h5", RowsDocument(metadata=Metadata(version=1, operator="担当者"), rows=[first, second]))
+    repository.append("nested.h5", [third])
+    selected = repository.load_document("nested.h5", row_slice=slice(1, 3))
+    assert selected.rows == [second, third]
+    assert selected.metadata.operator == "担当者"
+    assert repository.load("nested.h5", row_slice=slice(-1, None)) == [third]
+    chunks = list(repository.iter_documents("nested.h5", chunk_size=2))
+    assert [len(chunk.rows) for chunk in chunks] == [2, 1]
+    assert [row for chunk in chunks for row in chunk.rows] == [first, second, third]
+    with h5py.File(directory / "nested.h5", "r") as file:
+        assert file["rows/attrs"].attrs["encoding"] == "json"
+    print("Nested models / selected rows:", selected.rows)
+
+
 def upcast(value: dict[str, Any]) -> dict[str, Any]:
     """ 旧CSVのreadingを現在のvalueへ移す。モデル生成はcastの後で行う。
     """
@@ -102,6 +134,10 @@ def sample_versioned_rows(directory: Path):
     document.rows[0].value = 3.5
     repository.save_document("current_v1.h5", document)
     assert repository.load_document("current_v1.h5") == document
+    added = Reading(index=2, name="追加", value=None, enabled=False)
+    repository.append("current_v1.h5", [added])
+    document = RowsDocument(metadata=document.metadata, rows=[*document.rows, added])
+    assert repository.load_document("current_v1.h5", row_slice=slice(1, 2)).rows == [added]
     repository.for_version(0).save_document("export_v0.csv", document)
     assert repository.load_document("export_v0.csv") == document
     assert (directory / "source_v0.csv").read_bytes() == original
@@ -114,6 +150,7 @@ def main():
     directory = parser.parse_args().output_directory
     directory.mkdir(parents=True, exist_ok=False)
     sample_rows(directory)
+    sample_nested_rows(directory)
     sample_versioned_rows(directory)
     print("Output:", directory.resolve())
 

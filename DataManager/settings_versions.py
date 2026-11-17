@@ -7,9 +7,10 @@ from typing import Any, cast
 from pydantic import BaseModel, ConfigDict
 
 from DataManager.file_io import CommitGuard
-from DataManager import FunctionCodec, ObjectRepository, VersionConverter, VersionedObjectRepository
+from DataManager.version_codecs import FunctionCodec
+from DataManager.versioning import VersionConverter, VersionedObjectRepository
 from Domain.models import Settings
-from DataManager.repositories import default_object_serializers
+from DataManager.repositories import ObjectRepository, default_object_serializers
 from DataManager.serializers.yaml import YamlDumpOptions, YamlSerializer
 
 

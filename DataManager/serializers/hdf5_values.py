@@ -58,42 +58,43 @@ def write_metadata(parent: Any, name: str, metadata: dict[str, Any]):
     group = parent.create_group(name, track_order=True)
     for key, value in metadata.items():
         validate_hdf5_name(key)
-        native: Any = value
-        structured = False
+        attribute_value: Any = value
+        # attrsで損失なく表現できる値を優先し、それ以外の項目だけJSONへ切り替える。
+        use_json = False
 
         # Noneは文字列に置換せず、HDF5のNULL dataspaceで区別する。
         if value is None:
-            native = h5py.Empty("u1")
+            attribute_value = h5py.Empty("u1")
         elif isinstance(value, dict):
-            structured = True
+            use_json = True
         elif isinstance(value, list):
             types = {cast(type[Any], type(item)) for item in cast(list[Any], value)}
-            if not types or len(types) == 1 and types <= {str, bool, int, float}:
+            if not types or (len(types) == 1 and types <= {str, bool, int, float}):
                 dtype = h5py.string_dtype("utf-8") if types == {str} else None
                 if types == {int}:
                     integers = cast(list[int], value)
                     low, high = min(integers), max(integers)
-                    structured = low < -(2**63) or high >= 2**64 or low < 0 and high >= 2**63
+                    use_json = low < -(2**63) or high >= 2**64 or (low < 0 and high >= 2**63)
                     dtype = np.uint64 if high >= 2**63 else np.int64
-                if not structured:
-                    native = np.asarray(cast(list[Any], value), dtype=cast(Any, dtype))
+                if not use_json:
+                    attribute_value = np.asarray(cast(list[Any], value), dtype=cast(Any, dtype))
             else:
-                structured = True
+                use_json = True
         elif type(value) is int:
-            structured = not -(2**63) <= value < 2**64
+            use_json = not -(2**63) <= value < 2**64
         elif not isinstance(value, (str, bool, float)):
             raise SerializationError(f"メタ{key}: 保存できない値の型です: {type(value).__name__}")
 
         # NULを含む文字列も、切捨てや置換をせずJSONへ退避する。
         if isinstance(value, str) and "\x00" in value:
-            structured = True
+            use_json = True
         if isinstance(value, list) and any(isinstance(item, str) and "\x00" in item for item in cast(list[Any], value)):
-            structured = True
-        if structured:
+            use_json = True
+        if use_json:
             text = json.dumps(value, ensure_ascii=False, allow_nan=False)
             group.create_dataset(key, data=text, dtype=h5py.string_dtype("utf-8"))
         else:
-            group.attrs[key] = native
+            group.attrs[key] = attribute_value
 
 
 def _attribute_value(value: Any) -> Any:

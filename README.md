@@ -32,7 +32,7 @@ Repository・ServiceのAPI変更と設定の適用範囲は、[整合性と移�
 新しい解析一式の構成は[保存構成・配列・Presets](docs/ANALYSIS_STORAGE.md)を参照してください。
 V0バイナリ⇔V1 HDF5は共通文書を扱うSerializerを直接接続します。[版付き波形](docs/WAVEFORM_VERSIONS.md)と[DataFrame読取](docs/FRAME_AND_PRESETS.md)の実行例も追加しています。
 
-同じキーの行一覧も[HDF5へ保存](docs/HDF5_ROWS.md)できます。本文は列ごとのdataset、メタはattrsを基本とし、RowsRepositoryと版付きRepositoryの両方で扱います。
+同じキーの行一覧も[HDF5へ保存](docs/HDF5_ROWS.md)できます。本文は列ごとのdataset、メタはattrsを基本とし、子モデル一覧・部分／分割読取・アトミック追記も扱えます。通常・版付きRepositoryで呼び方を揃えています。
 
 ## 最初に動かす（PowerShell）
 

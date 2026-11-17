@@ -2,3 +2,4 @@ operator,担当者
 config,0
 index,name,reading,enabled
 1,山田,3.5,True
+2,追加,,False

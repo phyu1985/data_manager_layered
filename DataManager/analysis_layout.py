@@ -25,7 +25,11 @@ class AnalysisLayout:
         """ 保存先から外れる配置と、同じファイルへの重複割当を拒否する。
         """
         paths = (Path(self.settings), Path(self.measurements))
-        if not self.name.strip() or any(not str(path).strip() or path == Path(".") or path.is_absolute() or ".." in path.parts for path in paths):
+        invalid_path = any(
+            not str(path).strip() or path == Path(".") or path.is_absolute() or ".." in path.parts
+            for path in paths
+        )
+        if not self.name.strip() or invalid_path:
             raise ConfigurationError("配置には非空の名前と、保存先内の相対ファイル名が必要です")
         if str(paths[0]).casefold() == str(paths[1]).casefold():
             raise ConfigurationError("設定と測定には別々のファイルを指定してください")

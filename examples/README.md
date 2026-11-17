@@ -100,4 +100,4 @@ python -m examples.hdf5_rows outputs/hdf5-rows
 
 [hdf5_rows.py](hdf5_rows.py)でdictの保存・BaseModelへの復元、メタattrs、Noneの保持、
 CSV V0⇔HDF5 V1のキャストを確認できます。h5pyが必要です。
-出力は4ファイルで、保存先は未作成のフォルダを指定します。[格納構造と制約](../docs/HDF5_ROWS.md)も参照してください。
+子モデル一覧の追記・部分読取・分割読取も確認します。出力は5ファイルで、保存先は未作成のフォルダを指定します。[格納構造と制約](../docs/HDF5_ROWS.md)も参照してください。

@@ -113,8 +113,9 @@ class AnalysisWorkspace:
         """ 現在の編集値を別ファイルへ出力する。元の一式は更新しない。
         """
         document = self._require_edit(presets)
-        self._files.export_settings(path, presets, document.retained_values,
-                                   target_version=target_version, overwrite=overwrite)
+        self._files.export_settings(
+            path, presets, document.retained_values, target_version=target_version, overwrite=overwrite,
+        )
 
     def save_measurements(self, presets: AnalysisPresets, *, overwrite: bool = False):
         """ 編集中の測定行だけを保存する。
@@ -162,6 +163,7 @@ class AnalysisWorkspace:
         with self._storage.edit(self._directory) as session:
             saved = self._files.load().presets
             session.check()
+            # 外部反映が終わるまで編集権を保ち、途中で別の保存へ切り替わらないようにする。
             yield saved
 
     def load(self) -> AnalysisPresets:

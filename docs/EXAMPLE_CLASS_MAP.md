@@ -172,4 +172,4 @@
 
 | 実行例 | コマンド | 主に使うクラス | 確認する内容 |
 |---|---|---|---|
-| [hdf5_rows](../examples/hdf5_rows.py) | `python -m examples.hdf5_rows outputs/hdf5-rows` | [Hdf5RowsSerializer](../DataManager/serializers/hdf5_rows.py)、[Hdf5DumpOptions](../DataManager/serializers/hdf5_values.py)、[RowsRepository](../DataManager/repositories.py)、[VersionedRowsRepository](../DataManager/versioning.py) | dict・BaseModel、None、attrsメタ、CSV V0⇔HDF5 V1。h5py必須 |
+| [hdf5_rows](../examples/hdf5_rows.py) | `python -m examples.hdf5_rows outputs/hdf5-rows` | [Hdf5RowsSerializer](../DataManager/serializers/hdf5_rows.py)、[Hdf5DumpOptions](../DataManager/serializers/hdf5_values.py)、[RowsRepository](../DataManager/repositories.py)、[VersionedRowsRepository](../DataManager/versioning.py) | dict・BaseModel・子モデル、None、attrsメタ、部分／分割読取・アトミック追記、CSV V0⇔HDF5 V1。h5py必須 |

@@ -11,6 +11,8 @@ from Domain.models import ProcessingPresets
 from Domain.processing import process_readings
 from Domain.analysis import analyze_readings
 from Domain.reporting import ReportFormat, build_report_rows
+
+# ReviewSummaryは旧呼出元のimport互換として、このモジュールからも公開する。
 from Domain.results import DemoResult, ReviewSummary as ReviewSummary
 from UseCase.analysis import AnalysisWorkspace, apply_analysis_result
 from UseCase.storage import LockCleanupReport, storage_session

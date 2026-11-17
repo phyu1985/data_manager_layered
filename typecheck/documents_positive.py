@@ -2,11 +2,12 @@
 """
 from pathlib import Path
 from typing import Any, assert_type
+from collections.abc import Generator
 
 from pydantic import BaseModel
 
 from DataManager import (
-    FileService, Hdf5RowsSerializer, ObjectRepository, RowsDocument, RowsRepository, TwoTableCsvSerializer, YamlRowsSerializer,
+    FileService, Hdf5RowsSerializer, ObjectRepository, RowsDocument, RowsRepository, TwoTableCsvSerializer, VersionedRowsRepository, YamlRowsSerializer,
 )
 
 
@@ -103,7 +104,23 @@ def accepted_hdf5_rows(directory: Path):
     document = repository.load_document("data.h5")
     assert_type(document, RowsDocument[Metadata, Measurement])
     repository.save_document("copy.h5", document)
+    assert_type(repository.load("data.h5", row_slice=slice(0, 2)), list[Measurement])
+    assert_type(repository.load_document("data.h5", row_slice=slice(0, 2)), RowsDocument[Metadata, Measurement])
+    repository.append("data.h5", [Measurement(value=2)])
+    assert_type(repository.iter_documents("data.h5"), Generator[RowsDocument[Metadata, Measurement], None, None])
+    repository.update_document("data.h5", lambda existing: existing)
 
     raw = RowsRepository[dict[str, Any]](model=dict, base_directory=directory)
     assert_type(raw.load("data.hdf5"), list[dict[str, Any]])
     assert_type(raw.load_document("data.hdf5"), RowsDocument[dict[str, Any], dict[str, Any]])
+
+
+
+def accepted_versioned_selection(repository: VersionedRowsRepository[Metadata, Measurement]):
+    """ 版変換があっても、選択・分割・更新の型を同じように推論できる。
+    """
+    assert_type(repository.load("data.h5", row_slice=slice(0, 2)), list[Measurement])
+    assert_type(repository.load_document("data.h5", row_slice=slice(0, 2)), RowsDocument[Metadata, Measurement])
+    assert_type(repository.iter_documents("data.h5"), Generator[RowsDocument[Metadata, Measurement], None, None])
+    repository.append("data.h5", [Measurement(value=2)])
+    repository.update_document("data.h5", lambda existing: existing)

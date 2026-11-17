@@ -104,6 +104,7 @@ class ModelBinding(Generic[ModelValue]):
                 for item in container:
                     self._validate_keys_and_cycles(item, ancestor_ids)
         finally:
+            # 同じ子を別の場所で共有するだけなら循環ではない。現在の経路からだけ取り除く。
             ancestor_ids.remove(id(container))
 
     def restore_value(self, data: dict[str, Any], model_class: type[ModelValue] | None = None) -> ModelValue:

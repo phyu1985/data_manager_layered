@@ -2,7 +2,7 @@
 """
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from DataManager import RowsRepository
+from DataManager.repositories import RowsRepository
 from DataManager.file_io import lock_file, resolve_file_path, write_file_atomically
 from Domain.reporting import ReportRow
 

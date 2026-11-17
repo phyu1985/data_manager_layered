@@ -1,7 +1,8 @@
 """ 外部生データの形式を選び、Domainの行モデルへ読み取る。
 """
 from pathlib import Path
-from DataManager import JSONLLoadOptions, JsonlSerializer, RowsRepository
+from DataManager.repositories import RowsRepository
+from DataManager.serializers.jsonl import JSONLLoadOptions, JsonlSerializer
 from Domain.raw import RawReading
 
 
