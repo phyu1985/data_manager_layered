@@ -17,7 +17,7 @@ class CsvOptions:
     headerは列名行の有無。column_prefixはその行だけに付き、本文の値には適用しない。
     delimiterはセル、field_separatorは入れ子のキーの区切り。
     読取専用はcomment_prefixes / header_line / strip_column_names /
-    allow_trailing_empty_columns / empty_as_none。by_aliasは出力専用。
+    allow_trailing_empty_columns / empty_as_none / skipinitialspace。by_aliasは出力専用。
     他の項目は読書き共通。read_options / write_optionsは項目単位の合成ではなく全体の置換。
     """
 
@@ -37,6 +37,9 @@ class CsvOptions:
     # 先頭説明と列名の識別。同じ#始まりでもheader_lineに合う列名は読み飛ばさない。
     comment_prefixes: tuple[str, ...] = ()
     header_line: str | None = None
+
+    # 読取時に、引用符の外にあるセル先頭の半角スペースを読み飛ばす。
+    skipinitialspace: bool = False
 
     def __post_init__(self):
         """ 本文の文法だけを確定する。入力の列数・値は読取時に確認する。

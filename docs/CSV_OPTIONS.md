@@ -65,6 +65,7 @@ count:  1
 | columns | None | 指定するとファイルの見出しを全面置換し、出力列順も固定 |
 | column_prefix | "" | #などの列名行の開始記号。header=Trueでのみ使用 |
 | strip_column_names | False | ファイルから採用する列名だけの前後空白を除く |
+| skipinitialspace | False | 読み取り時に引用符の外にあるセル先頭の半角スペースを読み飛ばす |
 | field_separator | "." | position.xのような入れ子のキーの区切り |
 | empty_as_none | True | 本文の空セルをNoneへ変換 |
 | by_alias | False | モデルの出力時にserialization_aliasを使用 |
@@ -74,7 +75,9 @@ count:  1
 
 columnsを指定した場合、元の列名行は消費しますが、名前や個数は採用しません。指定した名前と本文の列数を照合します。gの名前のない後半3列も、6個の名前を与えれば保持できます。余剰の非空値や列不足はエラーで、黙って切り捨てません。BaseModelで復元するなら、対象モデルにも必要な項目を定義します。
 
-半角空白区切りは連続スペースをまとめて区切りとします。空セルは引用した空文字で表してください。strip_column_namesは本文の値を変更しません。
+`CsvOptions(skipinitialspace=True)` を使うと、`examples/csv_data/l.csv` の `, True` を `True` として読み取れます。値の途中や引用符内のスペースは保持します。`python -m examples.csv_l` で bool フィールドへの復元を確認できます。
+
+半角空白区切りは `skipinitialspace` の設定にかかわらず、連続スペースをまとめて区切りとします。空セルは引用した空文字で表してください。strip_column_namesは本文の値を変更しません。
 
 読み書きが違うときだけread_options / write_optionsを指定します。その方向の設定全体を置き換え、項目ごとの暗黙マージはしません。
 

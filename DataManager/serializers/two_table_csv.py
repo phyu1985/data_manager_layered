@@ -52,9 +52,10 @@ class TwoTableCsvSerializer:
         """ 引用符内の空行を境界とせず、最初の空CSVレコードで二段を分ける。
         """
         stream = StringIO(text, newline="")
+        options = self._upper_options
         reader = csv.reader(
-            stream, delimiter=self._upper_options.delimiter,
-            skipinitialspace=self._upper_options.delimiter == " ", strict=True,
+            stream, delimiter=options.delimiter,
+            skipinitialspace=options.skipinitialspace or options.delimiter == " ", strict=True,
         )
         try:
             while True:

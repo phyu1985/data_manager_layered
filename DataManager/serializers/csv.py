@@ -264,7 +264,10 @@ class CsvSerializer:
             first = first[len(options.column_prefix):]
 
         serialized_text = first + stream.read()
-        reader = csv.reader(StringIO(serialized_text, newline=""), delimiter=delimiter, skipinitialspace=delimiter == " ", strict=True)
+        reader = csv.reader(
+            StringIO(serialized_text, newline=""), delimiter=delimiter,
+            skipinitialspace=options.skipinitialspace or delimiter == " ", strict=True,
+        )
         try:
             # 列名行の有無と置換設定から、各セルの復元先を一度だけ決める。
             if options.header:
