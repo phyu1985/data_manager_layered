@@ -173,3 +173,10 @@
 | 実行例 | コマンド | 主に使うクラス | 確認する内容 |
 |---|---|---|---|
 | [hdf5_rows](../examples/hdf5_rows.py) | `python -m examples.hdf5_rows outputs/hdf5-rows` | [Hdf5RowsSerializer](../DataManager/serializers/hdf5_rows.py)、[Hdf5DumpOptions](../DataManager/serializers/hdf5_values.py)、[RowsRepository](../DataManager/repositories.py)、[VersionedRowsRepository](../DataManager/versioning.py) | dict・BaseModel・子モデル、None、attrsメタ、部分／分割読取・アトミック追記、CSV V0⇔HDF5 V1。h5py必須 |
+
+
+## 画面間のSession引継ぎ
+
+| 実行例 | コマンド | 主に使うクラス | 確認する内容 |
+|---|---|---|---|
+| [application_sessions](../examples/application_sessions.py) | `python -m examples.application_sessions` | [AppContext / LoginSession](../UseCase/application_context.py)、[AccountFiles](../DataManager/accounts.py)、[PreparationFiles](../DataManager/preparation/files.py)、[PreparationSession](../DataManager/preparation/session.py)、[PreparationEditor](../UseCase/preparation.py) | 設定だけを保持してFilesを都度生成。必須・補完可能・不在許容の読込、Presetsの独立性、差分保存、作業終了時の解放 |

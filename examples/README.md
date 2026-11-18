@@ -101,3 +101,14 @@ python -m examples.hdf5_rows outputs/hdf5-rows
 [hdf5_rows.py](hdf5_rows.py)でdictの保存・BaseModelへの復元、メタattrs、Noneの保持、
 CSV V0⇔HDF5 V1のキャストを確認できます。h5pyが必要です。
 子モデル一覧の追記・部分読取・分割読取も確認します。出力は5ファイルで、保存先は未作成のフォルダを指定します。[格納構造と制約](../docs/HDF5_ROWS.md)も参照してください。
+
+
+## AppContext・Session・Files
+
+```powershell
+python -m examples.application_sessions
+```
+
+ログインの利用者選択、前準備での不足設定の補完、Presetsによる加工・解析、Sessionへの反映、差分保存を実行します。
+引数なしは一時フォルダで実行します。`outputs/application-sessions`など新規フォルダを指定すると5つのデータファイルと共有管理場所を残します。
+[実行例](application_sessions.py)、[模擬画面](../View/session_flow.py)、[構成と寿命の説明](../docs/APPLICATION_SESSIONS.md)を参照してください。

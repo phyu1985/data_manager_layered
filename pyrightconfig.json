@@ -45,6 +45,9 @@
     "DataManager/version_codecs.py",
     "DataManager/binary_repository.py",
     "DataManager/analysis_layout.py",
-    "DataManager/waveform_models.py"
+    "DataManager/waveform_models.py",
+    "DataManager/accounts.py",
+    "DataManager/application_settings.py",
+    "DataManager/preparation"
   ]
 }

@@ -29,3 +29,4 @@ jobs:
       - run: python -m examples.versioned_files outputs/ci-versioned-files
       - run: python -m examples.array_waveform outputs/ci-waveform
       - run: python -m examples.hdf5_rows outputs/ci-hdf5-rows
+      - run: python -m examples.application_sessions

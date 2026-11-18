@@ -1,6 +1,16 @@
 """ 編集窓口を除いても、Presetsの型推論が維持されることを確認する。
 """
 from typing import assert_type
+from pathlib import Path
+
+from DataManager.application_settings import ApplicationSettings
+from DataManager.preparation.session import PreparationSession
+from DataManager.preparation.files import PreparationFiles
+from Domain.accounts import UserModel
+from Domain.models import ProcessingPresets
+from UseCase.application_context import AppContext, LoginSession
+from UseCase.login import LoginUseCase, list_users
+from UseCase.preparation import PreparationEditor, build_processing_presets, build_analysis_presets
 
 from Domain.analysis import analyze_readings
 from Domain.models import AnalysisPresets
@@ -22,3 +32,25 @@ def verify_types(analysis: AnalysisWorkspace, updates: ExternalUpdater):
         apply_analysis_result(presets, result)
         analysis.save_settings(presets, overwrite=True)
         assert_type(updates.refresh(presets=presets), ExternalUpdateResult)
+
+
+
+def verify_application_sessions(settings: ApplicationSettings, directory: Path):
+    """ AppContextへ引き継いでも、SessionとPresetsの型が混ざらないことを確認する。
+    """
+    login = LoginUseCase(settings)
+    assert_type(login.users, tuple[UserModel, ...])
+    assert_type(login.select("yamada"), LoginSession)
+    assert_type(list_users(settings), list[UserModel])
+    files = PreparationFiles(directory)
+    assert_type(files.load(default_settings=settings.default_settings), PreparationSession)
+
+    context = AppContext(settings=settings)
+    with PreparationEditor.open(settings, directory) as editor:
+        context.preparation = editor.session
+        session = context.preparation
+        assert_type(session, PreparationSession)
+        assert_type(build_processing_presets(session), ProcessingPresets)
+        assert_type(build_analysis_presets(session), AnalysisPresets)
+        assert_type(editor.save(session), tuple[str, ...])
+    context.preparation = None

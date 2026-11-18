@@ -34,6 +34,8 @@ V0バイナリ⇔V1 HDF5は共通文書を扱うSerializerを直接接続しま�
 
 同じキーの行一覧も[HDF5へ保存](docs/HDF5_ROWS.md)できます。本文は列ごとのdataset、メタはattrsを基本とし、子モデル一覧・部分／分割読取・アトミック追記も扱えます。通常・版付きRepositoryで呼び方を揃えています。
 
+[AppContext・Session・Filesの模擬例](docs/APPLICATION_SESSIONS.md)では、ユーザー選択から前準備・加工・解析へ状態を引き継ぎます。実行は`python -m examples.application_sessions`です。
+
 ## 最初に動かす（PowerShell）
 
 このREADMEがあるフォルダで実行します。仮想環境を有効化しない場合も、以下のようにPythonの場所を直接指定できます。

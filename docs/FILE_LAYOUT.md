@@ -52,3 +52,15 @@ attribute_blocks.pyは旧AttributeBlockSerializerの移行窓口、block_rows.py
 
 - `DataManager/serializers/hdf5_rows.py`：同じキーの行を列datasetへ保存するHdf5RowsSerializer。入れ子の列をJSONで復元し、直接／部分／分割読取にも対応。
 - `DataManager/serializers/hdf5_values.py`：波形と行一覧で共有する圧縮設定、attrs主体のメタ表現。
+
+
+## Sessionを引き継ぐ模擬画面
+
+- `Domain/accounts.py`：利用者の識別情報。
+- `DataManager/application_settings.py` / `accounts.py`：起動設定と利用者一覧の読取。
+- `DataManager/preparation/session.py` / `files.py`：前準備の編集データとフォルダ単位の読込・比較・保存。
+- `UseCase/application_context.py` / `login.py` / `preparation.py`：共有する状態、利用者選択、編集権とPresetsの組立て・反映。
+- `View/session_flow.py`：同期の画面遷移を模擬する入口。
+- `examples/application_sessions.py`：架空の入力を用意し、上記を動かす実行例。
+
+全体の関係と保存規則は[AppContext・Session・Files](APPLICATION_SESSIONS.md)を参照してください。

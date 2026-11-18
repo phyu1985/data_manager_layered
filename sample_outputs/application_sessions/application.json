@@ -1,0 +1,9 @@
+{
+  "accounts_directory": "accounts",
+  "datasets_directory": "datasets",
+  "default_settings": {
+    "threshold": 10.0,
+    "gain": 1.0,
+    "generate_output": true
+  }
+}

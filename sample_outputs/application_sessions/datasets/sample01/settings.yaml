@@ -1,0 +1,6 @@
+threshold: 18.0
+gain: 1.0
+generate_output: true
+version: 4
+
+retained_values: {}
