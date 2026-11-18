@@ -26,7 +26,10 @@ class Placement(BaseModel):
     header_cells: dict[str, list[tuple[int, int]]] = Field(default_factory=dict)
 
 
-def _require(condition: bool, message: str):
+def _require(
+    condition: bool,
+    message: str,
+):
     if not condition:
         raise ReportError(message)
 
@@ -73,7 +76,9 @@ def load_template(wb: Workbook) -> tuple[ReportSpec, dict[str, Placement]]:
         _require(value is not None, f"シート '{name}' の比較値が空欄です")
         entry = rule_map.setdefault(name, {"logic": logic, "conditions": []})
         _require(entry["logic"] == logic, f"シート '{name}' 内のAND/ORが混在しています")
-        entry["conditions"].append(Comparison.model_validate({"source": source, "field": field, "op": op, "value": value}))
+        entry["conditions"].append(
+            Comparison.model_validate({"source": source, "field": field, "op": op, "value": value}),
+        )
 
     # G5:J... にシート／位置／表示名／照合キー。
     # J列を省略した旧テンプレートでは表示名をそのまま照合キーに使う。
@@ -100,8 +105,10 @@ def load_template(wb: Workbook) -> tuple[ReportSpec, dict[str, Placement]]:
             continue
         _require(ws.title in rule_map, f"シート '{ws.title}' の条件定義がありません")
         positions = title_map.get(ws.title, {})
-        _require(bool(positions) and sorted(positions) == list(range(1, len(positions) + 1)),
-                 f"シート '{ws.title}' のItem見出しは1から連番で登録してください")
+        _require(
+            bool(positions) and sorted(positions) == list(range(1, len(positions) + 1)),
+            f"シート '{ws.title}' のItem見出しは1から連番で登録してください",
+        )
         markers: dict[str, list[tuple[int, int, str]]] = {"header": [], "record": [], "item": []}
         titles = []
 
@@ -132,37 +139,49 @@ def load_template(wb: Workbook) -> tuple[ReportSpec, dict[str, Placement]]:
         _require(first_title_col == min(item_cols), f"シート '{ws.title}' の{{{{item_title}}}}はItem見本の左端に置いてください")
         record_cells = sorted(markers["record"], key=lambda c: c[1])
         _require(all(col < min(item_cols) for _, col, _ in record_cells), f"シート '{ws.title}' のRecord列はItemの左側に置いてください")
-        _require(len({field for _, _, field in item_cells}) == len(item_cells),
-                 f"シート '{ws.title}' で同一Itemフィールドが重複しています")
+        _require(
+            len({field for _, _, field in item_cells}) == len(item_cells),
+            f"シート '{ws.title}' で同一Itemフィールドが重複しています",
+        )
         # 複製対象のItemブロックをまたぐセル結合は事故の元なので禁止。
         for merged in ws.merged_cells.ranges:
             if merged.max_col < min(item_cols) or merged.min_col > max(item_cols):
                 continue
             if merged.max_row < title_row or merged.min_row > data_row:
                 continue
-            _require(merged.min_col >= min(item_cols) and merged.max_col <= max(item_cols),
-                     f"シート '{ws.title}' にItemブロックを横断する結合があります: {merged}")
-            _require(merged.min_row >= title_row and merged.max_row <= data_row,
-                     f"シート '{ws.title}' にItemブロックを縦断する結合があります: {merged}")
+            _require(
+                merged.min_col >= min(item_cols) and merged.max_col <= max(item_cols),
+                f"シート '{ws.title}' にItemブロックを横断する結合があります: {merged}",
+            )
+            _require(
+                merged.min_row >= title_row and merged.max_row <= data_row,
+                f"シート '{ws.title}' にItemブロックを縦断する結合があります: {merged}",
+            )
 
         # 描画側にはセル走査を持ち込まず、検証済みの定義と座標を渡す。
         header_map: dict[str, list[tuple[int, int]]] = {}
         for row, col, field in markers["header"]:
             _require(row < title_row, f"シート '{ws.title}' の上部情報はItem見出しより上に配置してください")
             header_map.setdefault(field, []).append((row, col))
-        sheets.append(SheetSpec(
-            name=ws.title, logic=rule_map[ws.title]["logic"],
-            conditions=rule_map[ws.title]["conditions"],
-            headers=[Column(field=field) for field in header_map],
-            record_columns=[Column(field=field) for _, _, field in record_cells],
-            item_columns=[Column(field=field) for _, _, field in item_cells],
-            item_titles=[positions[i][0] for i in sorted(positions)],
-            item_keys=[positions[i][1] for i in sorted(positions)],
-            item_title_field="title",  # Item.titleをキーで照合し、表示名とは独立に配置
-        ))
+        sheets.append(
+            SheetSpec(
+                name=ws.title,
+                logic=rule_map[ws.title]["logic"],
+                conditions=rule_map[ws.title]["conditions"],
+                headers=[Column(field=field) for field in header_map],
+                record_columns=[Column(field=field) for _, _, field in record_cells],
+                item_columns=[Column(field=field) for _, _, field in item_cells],
+                item_titles=[positions[i][0] for i in sorted(positions)],
+                item_keys=[positions[i][1] for i in sorted(positions)],
+                item_title_field="title", # Item.titleをキーで照合し、表示名とは独立に配置
+            ),
+        )
         placements[ws.title] = Placement(
-            title_row=title_row, data_row=data_row, first_item_col=min(item_cols),
-            record_cols=[col for _, col, _ in record_cells], item_cols=item_cols,
+            title_row=title_row,
+            data_row=data_row,
+            first_item_col=min(item_cols),
+            record_cols=[col for _, col, _ in record_cells],
+            item_cols=item_cols,
             header_cells=header_map,
         )
 

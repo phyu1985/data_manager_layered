@@ -34,9 +34,13 @@ def sample_rows(directory: Path):
         {"index": 1, "name": "山田", "value": 0.0, "enabled": False},
         {"index": 2, "name": "", "value": None, "enabled": True},
     ]
-    raw.save_document("readings.h5", RowsDocument(
-        metadata={"version": 1, "operator": "担当者", "flag": None}, rows=records,
-    ))
+    raw.save_document(
+        "readings.h5",
+        RowsDocument(
+            metadata={"version": 1, "operator": "担当者", "flag": None},
+            rows=records,
+        ),
+    )
     assert raw.load("readings.h5") == records
 
     typed = RowsRepository(model=Reading, metadata_model=Metadata, base_directory=directory)
@@ -76,7 +80,10 @@ def sample_nested_rows(directory: Path):
     first = StructuredReading(index=1, attrs=[], context={"note": "初回"})
     second = StructuredReading(index=2, attrs=None, context={})
     third = StructuredReading(index=3, attrs=[Attribute(name="length", value=2.5)], context={"note": "追記"})
-    repository.save_document("nested.h5", RowsDocument(metadata=Metadata(version=1, operator="担当者"), rows=[first, second]))
+    repository.save_document(
+        "nested.h5",
+        RowsDocument(metadata=Metadata(version=1, operator="担当者"), rows=[first, second]),
+    )
     repository.append("nested.h5", [third])
     selected = repository.load_document("nested.h5", row_slice=slice(1, 3))
     assert selected.rows == [second, third]
@@ -114,21 +121,27 @@ def sample_versioned_rows(directory: Path):
     """ CSV V0→HDF5 V1→CSV V0を同じRepositoryで読み書きする。
     """
     raw = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory,
+        model=dict,
+        base_directory=directory,
         serializers_by_extension={
             ".csv": CsvSerializer(metadata=CsvKeyValueHeaderOptions.fixed_rows(2)),
             ".h5": Hdf5RowsSerializer(),
         },
     )
-    raw.save_document("source_v0.csv", RowsDocument(
-        metadata={"config": 0, "operator": "担当者"},
-        rows=[{"index": 1, "name": "山田", "reading": 2.5, "enabled": True}],
-    ))
+    raw.save_document(
+        "source_v0.csv",
+        RowsDocument(
+            metadata={"config": 0, "operator": "担当者"},
+            rows=[{"index": 1, "name": "山田", "reading": 2.5, "enabled": True}],
+        ),
+    )
     original = (directory / "source_v0.csv").read_bytes()
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast}),
-        metadata_model=Metadata, model_tags={Reading: "reading"}, version_fields={0: "config"},
+        metadata_model=Metadata,
+        model_tags={Reading: "reading"},
+        version_fields={0: "config"},
     )
     document = repository.load_document("source_v0.csv")
     document.rows[0].value = 3.5

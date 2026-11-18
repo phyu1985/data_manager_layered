@@ -29,6 +29,7 @@ def build_voltage_excel(rows: Sequence[ReportRow]) -> bytes:
 
     この例の測定値を電圧として表示する。実業務では項目対応とReportSpecを変える。
     """
+    # 共通の帳票明細をRecord/Itemへ対応付け、解析の状態を描画エンジンへ持ち込まない。
     records = [
         _VoltageRecord(
             record_id=row.measurement_id,
@@ -36,13 +37,17 @@ def build_voltage_excel(rows: Sequence[ReportRow]) -> bytes:
         )
         for row in rows
     ]
-    spec = ReportSpec(sheets=[SheetSpec(
-        name="電圧一覧",
-        conditions=[Comparison(field="kind", op="==", value="B")],
-        record_columns=[Column(field="record_id", label="管理番号")],
-        item_columns=[Column(field="voltage", label="電圧")],
-        item_titles=["測定値"],
-    )])
+    spec = ReportSpec(
+        sheets=[
+            SheetSpec(
+                name="電圧一覧",
+                conditions=[Comparison(field="kind", op="==", value="B")],
+                record_columns=[Column(field="record_id", label="管理番号")],
+                item_columns=[Column(field="voltage", label="電圧")],
+                item_titles=["測定値"],
+            ),
+        ],
+    )
 
     # Excel固有の型はこの境界だけで使う。DomainにExcelの継承要件を持ち込まない。
     generator = ReportGenerator(_VoltageRecord, _VoltageItem)

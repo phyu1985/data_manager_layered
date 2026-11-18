@@ -29,8 +29,11 @@ def test_chain_converts_both_directions_without_mutating_input():
         value["nested"]["value"] -= 1
         return value
 
-    converter = VersionConverter(current_version=6, upcasts={index: upcast for index in range(2, 6)},
-                                 downcasts={index: downcast for index in range(3, 7)})
+    converter = VersionConverter(
+        current_version=6,
+        upcasts={index: upcast for index in range(2, 6)},
+        downcasts={index: downcast for index in range(3, 7)},
+    )
     source = {"version": 2, "nested": {"value": 10}}
     original = deepcopy(source)
     latest = converter.to_current(source)
@@ -76,9 +79,16 @@ def test_cast_failure_identifies_step_and_preserves_cause():
 
 @pytest.mark.parametrize("extension", ["json", "yaml", "txt"])
 @pytest.mark.parametrize("retained_value", [None, "", 0, False])
-def test_retained_and_discarded_fields_survive_restart_as_intended(tmp_path: Path, extension: str, retained_value: Any):
+def test_retained_and_discarded_fields_survive_restart_as_intended(
+    tmp_path: Path,
+    extension: str,
+    retained_value: Any,
+):
     repository = ObjectRepository(model=dict, base_directory=tmp_path)
-    repository.save("old.json", {"version": 2, "threashold": 4.0, "operator_note": retained_value, "draft_flag": "discard"})
+    repository.save(
+        "old.json",
+        {"version": 2, "threashold": 4.0, "operator_note": retained_value, "draft_flag": "discard"},
+    )
     source_bytes = (tmp_path / "old.json").read_bytes()
     first_service = create_settings_repository(tmp_path)
     document = first_service.load("old.json")
@@ -103,19 +113,22 @@ def test_retained_and_discarded_fields_survive_restart_as_intended(tmp_path: Pat
 def test_yaml_versioned_overwrite_does_not_resurrect_removed_keys(tmp_path: Path):
     target = tmp_path / "settings.yaml"
     target.write_text(
-        "# Existing settings\nversion: 2  # file-version\nthreashold: 4\ndraft_flag: discard\n", encoding="utf-8",
+        "# Existing settings\nversion: 2  # file-version\nthreashold: 4\ndraft_flag: discard\n",
+        encoding="utf-8",
     )
     templates = tmp_path / "templates"
     templates.mkdir()
     template = templates / "v4.yaml"
     template.write_text(
         "version: 4\nthreshold: 0  # decision-level\ngain: 1\n"
-        "template_only: discard\nretained_values: {removed: discard}\n", encoding="utf-8",
+        "template_only: discard\nretained_values: {removed: discard}\n",
+        encoding="utf-8",
     )
     (templates / "v2.yaml").write_text("# Legacy layout\nversion: 2\nthreashold: 0\ngain: 99\n", encoding="utf-8")
     original_template = template.read_bytes()
     repository = create_settings_repository(
-        tmp_path, template_directory=templates,
+        tmp_path,
+        template_directory=templates,
         templates_by_version={4: {".yaml": "v4.yaml"}, 2: {".yaml": "v2.yaml"}},
     )
     file = FileService(repository=repository, path="settings.yaml")
@@ -141,7 +154,8 @@ def test_yaml_versioned_overwrite_does_not_resurrect_removed_keys(tmp_path: Path
     legacy.save(document)
     assert "Legacy layout" in (tmp_path / "legacy.yaml").read_text(encoding="utf-8")
     assert ObjectRepository(model=dict, base_directory=tmp_path).load("legacy.yaml") == {
-        "version": 2, "threashold": 4,
+        "version": 2,
+        "threashold": 4,
     }
 
 
@@ -193,7 +207,10 @@ def test_flat_presets_api_preserves_legacy_values_without_exposing_edit_metadata
 
 
 @pytest.mark.parametrize("rows_mode", [False, True])
-def test_concurrent_create_does_not_overwrite(tmp_path: Path, rows_mode: bool):
+def test_concurrent_create_does_not_overwrite(
+    tmp_path: Path,
+    rows_mode: bool,
+):
     def save(index: int) -> bool:
         try:
             if rows_mode:

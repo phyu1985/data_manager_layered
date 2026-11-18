@@ -26,7 +26,10 @@ def read_input(root: Path) -> Measurement:
     return reading
 
 
-def save_standalone(root: Path, reading: Measurement) -> list[Measurement]:
+def save_standalone(
+    root: Path,
+    reading: Measurement,
+) -> list[Measurement]:
     """ 保存領域外で保存・追記・再読し、ロックが残らないことを確認する。
     """
     directory = root / "standalone"
@@ -41,7 +44,10 @@ def save_standalone(root: Path, reading: Measurement) -> list[Measurement]:
     return readings
 
 
-def edit_shared(root: Path, readings: list[Measurement]):
+def edit_shared(
+    root: Path,
+    readings: list[Measurement],
+):
     """ 共通ルートに管理場所を集約し、ガードの寿命と編集競合を確認する。
     """
     shared = root / "shared"
@@ -100,7 +106,10 @@ def edit_shared(root: Path, readings: list[Measurement]):
     print("[6] 処理中に例外が発生した場合も、一時ガードを削除しました")
 
 
-def show_cleanup(phase: str, report: LockCleanupReport):
+def show_cleanup(
+    phase: str,
+    report: LockCleanupReport,
+):
     """ 開始時・終了時の削除件数と、保護した対象を表示する。
     """
     label = "開始時" if phase == "startup" else "終了時"

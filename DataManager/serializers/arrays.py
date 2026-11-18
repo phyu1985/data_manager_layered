@@ -37,14 +37,21 @@ class NpzArraySerializer:
     """ 配列一つをNPZへ変換する。保存設定に関係なく圧縮済み・非圧縮を読み込む。
     """
 
-    def __init__(self, *, dump_options: ArrayDumpOptions | None = None):
+    def __init__(self,
+        *,
+        dump_options: ArrayDumpOptions | None = None,
+    ):
         self._dump_options = dump_options or ArrayDumpOptions()
 
-    def dumps(self, value: ArrayValue) -> bytes:
+    def dumps(self,
+        value: ArrayValue,
+    ) -> bytes:
         """ 配列を、設定した圧縮方式でバイト列へ変換する。
         """
         if not isinstance(cast(object, value), np.ndarray) or value.dtype.hasobject:
             raise SerializationError("配列にはobjectを含まないNumPy配列が必要です")
+
+        # object配列を拒否したうえで、配列の表現を変えずに外側の圧縮方式だけを選ぶ。
         options = self._dump_options
         output = BytesIO()
         compression = ZIP_STORED if options.compression == "none" else ZIP_DEFLATED
@@ -58,7 +65,9 @@ class NpzArraySerializer:
             raise SerializationError(f"NPZへ変換できません: {error}") from error
         return output.getvalue()
 
-    def loads(self, serialized: bytes) -> ArrayValue:
+    def loads(self,
+        serialized: bytes,
+    ) -> ArrayValue:
         """ 圧縮済み・非圧縮を同じ入口で読み、独立した配列を返す。
         """
         try:
@@ -76,4 +85,6 @@ class NpzArraySerializer:
                         raise SerializationError("data.npyの末尾に余分なデータがあります")
         except (BadZipFile, ValueError, OSError, EOFError, UnicodeError, RuntimeError) as error:
             raise SerializationError(f"NPZを復元できません: {error}") from error
+
+        # アーカイブを閉じた後も使える、読み込み済みのNumPy配列を返す。
         return array

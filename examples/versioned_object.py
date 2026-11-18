@@ -25,10 +25,14 @@ def run(directory: Path):
     )
     (templates / "v2.yaml").write_text("# Legacy settings\nversion: 2\nthreashold: 0\n", encoding="utf-8")
     raw = ObjectRepository(
-        model=dict, base_directory=directory / "data", template_directory=templates,
-        serializers_by_extension={".yaml": YamlSerializer(
-            dump_options=YamlDumpOptions(footer_fields=("retained_values",)),
-        )},
+        model=dict,
+        base_directory=directory / "data",
+        template_directory=templates,
+        serializers_by_extension={
+            ".yaml": YamlSerializer(
+                dump_options=YamlDumpOptions(footer_fields=("retained_values",)),
+            ),
+        },
     )
     repository = VersionedObjectRepository(
         repository=raw,

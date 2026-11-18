@@ -6,7 +6,11 @@ from Domain.models import AnalysisPresets, Measurement, ProcessingPresets
 
 
 def _build_analysis_presets(
-    values: Sequence[float], *, threshold: float, gain: float, generate_output: bool,
+    values: Sequence[float],
+    *,
+    threshold: float,
+    gain: float,
+    generate_output: bool,
 ) -> AnalysisPresets:
     """ 入力順のIDを付け、解析へ渡す測定一覧を作る。
     """
@@ -25,7 +29,9 @@ def process_data(presets: ProcessingPresets) -> AnalysisPresets:
     """ 値を補正せず、測定IDを付けて解析用モデルへ移す。
     """
     return _build_analysis_presets(
-        presets.raw_values, threshold=presets.threshold, gain=presets.gain,
+        presets.raw_values,
+        threshold=presets.threshold,
+        gain=presets.gain,
         generate_output=presets.generate_output,
     )
 
@@ -33,6 +39,7 @@ def process_data(presets: ProcessingPresets) -> AnalysisPresets:
 def process_readings(presets: ProcessingPresets) -> AnalysisPresets:
     """ 先頭値をゼロ基準にして補正し、解析へ渡すモデルを作る。
     """
+    # 編集中の代入値も入力モデルで検証し、計算前に空入力・不正な倍率・非有限値を止める。
     checked = ProcessingPresets.model_validate(presets.model_dump(mode="python"))
     if not checked.raw_values:
         raise ValueError("加工には一つ以上の測定値が必要です")
@@ -49,5 +56,8 @@ def process_readings(presets: ProcessingPresets) -> AnalysisPresets:
 
     # 補正済みの値から新しいモデルを作り、入力と出力を共有しない。
     return _build_analysis_presets(
-        values, threshold=checked.threshold, gain=checked.gain, generate_output=checked.generate_output,
+        values,
+        threshold=checked.threshold,
+        gain=checked.gain,
+        generate_output=checked.generate_output,
     )

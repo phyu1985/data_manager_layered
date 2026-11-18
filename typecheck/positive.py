@@ -16,7 +16,10 @@ class Event(BaseModel):
     message: str
 
 
-def examples(user: User, event: Event):
+def examples(
+    user: User,
+    event: Event,
+):
     objects = ObjectRepository(model=User, base_directory=Path("data"))
     assert_type(objects.load("user.json"), User)
     assert_type(objects.load("user.yaml"), User)
@@ -56,7 +59,8 @@ def examples(user: User, event: Event):
 
 def waveform_examples(header_reader: HeaderReader):
     repository = WaveformRepository(
-        base_directory=Path("data"), options=WaveformOptions(header_reader=header_reader),
+        base_directory=Path("data"),
+        options=WaveformOptions(header_reader=header_reader),
     )
     assert_type(repository.load("wave.bin"), WaveformDocument[dict[str, Any]])
     assert_type(repository.peek("wave.bin"), WaveformArray)

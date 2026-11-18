@@ -22,7 +22,8 @@ def _numbered_template(path: Path):
     config["B2"] = False
     # Record条件だけで抽出するので、items=[]のRecordも採用される。
     for column, value in enumerate(
-        ("検査表", "AND", "record.department", "==", "製造課"), start=1
+        ("検査表", "AND", "record.department", "==", "製造課"),
+        start=1,
     ):
         config.cell(5, column, value)
 
@@ -49,13 +50,23 @@ def test_numbering_formula_is_preserved_across_rows(tmp_path: Path):
     template = tmp_path / "numbered.xlsx"
     _numbered_template(template)
     records = [
-        Record(record_id="R001", equipment="A", department="製造課", items=[
-            Item(title="初期測定", voltage=100)
-        ]),
+        Record(
+            record_id="R001",
+            equipment="A",
+            department="製造課",
+            items=[
+                Item(title="初期測定", voltage=100),
+            ],
+        ),
         Record(record_id="R002", equipment="B", department="製造課", items=[]),
-        Record(record_id="R003", equipment="C", department="製造課", items=[
-            Item(title="最終測定", voltage=120)
-        ]),
+        Record(
+            record_id="R003",
+            equipment="C",
+            department="製造課",
+            items=[
+                Item(title="最終測定", voltage=120),
+            ],
+        ),
     ]
     output = ReportGenerator(Record, Item).template(records, template)
     report = output["検査表"]

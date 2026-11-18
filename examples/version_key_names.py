@@ -46,24 +46,33 @@ def downcast_config(document: dict[str, Any]) -> dict[str, Any]:
 def create_repository(directory: Path) -> VersionedRowsRepository[Config, Reading]:
     """ 旧ファイルの文法、内部の版、保存時の版キー、現在モデルを接続する。
     """
-    legacy = BlockRowsSerializer(options=BlockRowsOptions(
-        rows=(BlockRow.root("time", "value"),),
-        metadata=CsvHeaderOptions(fields=(
-            CsvHeaderField.whitespace("config"),
-            CsvHeaderField.separated("limit"),
-        )),
-    ))
+    legacy = BlockRowsSerializer(
+        options=BlockRowsOptions(
+            rows=(BlockRow.root("time", "value"),),
+            metadata=CsvHeaderOptions(
+                fields=(
+                    CsvHeaderField.whitespace("config"),
+                    CsvHeaderField.separated("limit"),
+                ),
+            ),
+        ),
+    )
     raw = RowsRepository(
-        model=dict, base_directory=directory,
+        model=dict,
+        base_directory=directory,
         serializers_by_extension={".blocks": legacy, ".jsonl": JsonlSerializer()},
     )
     converter = VersionConverter(
-        current_version=1, version_field="version",
-        upcasts={0: upcast_config}, downcasts={1: downcast_config},
+        current_version=1,
+        version_field="version",
+        upcasts={0: upcast_config},
+        downcasts={1: downcast_config},
     )
     return VersionedRowsRepository.for_models(
-        repository=raw, converter=converter,
-        metadata_model=Config, model_tags={Reading: "reading"},
+        repository=raw,
+        converter=converter,
+        metadata_model=Config,
+        model_tags={Reading: "reading"},
         version_fields={0: "config", 1: "version"},
     )
 

@@ -47,9 +47,11 @@ class JsonlSerializer:
     document_modelsはdictで版変換する文書の固定名。モデル生成や版番号とは独立に照合する。
     """
 
-    def __init__(
-        self, *, tag_field: str = "type",
-        dump_options: JSONLDumpOptions | None = None, load_options: JSONLLoadOptions | None = None,
+    def __init__(self,
+        *,
+        tag_field: str = "type",
+        dump_options: JSONLDumpOptions | None = None,
+        load_options: JSONLLoadOptions | None = None,
     ):
         """ tagのキー名・固定名と、形式専用の読み書き設定を保持する。
         """
@@ -65,24 +67,31 @@ class JsonlSerializer:
         self._load_options = load_options or JSONLLoadOptions()
 
     @classmethod
-    def for_models(
-        cls, *, model_tags: Mapping[type[BaseModel], str], tag_field: str = "type",
-        dump_options: JSONLDumpOptions | None = None, load_options: JSONLLoadOptions | None = None,
+    def for_models(cls,
+        *,
+        model_tags: Mapping[type[BaseModel], str],
+        tag_field: str = "type",
+        dump_options: JSONLDumpOptions | None = None,
+        load_options: JSONLLoadOptions | None = None,
     ) -> JsonlSerializer:
         """ 通常のモデルへ固定tagを与える。復元可能なモデルとの照合は接続時に行う。
         """
         tags = tuple(model_tags.values())
         if not tags or any(not tag.strip() for tag in tags) or len(set(tags)) != len(tags):
             raise ConfigurationError("model_tagsは空欄・重複のない固定名の対応表です")
+
+        # モデルと固定名の表をこのSerializerへ接続し、文書メタと各行の型識別に共用する。
         serializer = cls(tag_field=tag_field, dump_options=dump_options, load_options=load_options)
         for model_class, tag in model_tags.items():
             serializer._model_tags[model_class] = tag
         return serializer
 
     @classmethod
-    def for_dict(
-        cls, *, document_models: Sequence[str] | None = None,
-        dump_options: JSONLDumpOptions | None = None, load_options: JSONLLoadOptions | None = None,
+    def for_dict(cls,
+        *,
+        document_models: Sequence[str] | None = None,
+        dump_options: JSONLDumpOptions | None = None,
+        load_options: JSONLLoadOptions | None = None,
     ) -> JsonlSerializer:
         """ 版変換前のdict文書を選ぶ。指定した固定名は型情報へ記録し、モデル生成は行わない。
         """
@@ -91,17 +100,23 @@ class JsonlSerializer:
         names = tuple(document_models) if document_models is not None else ()
         if document_models is not None and (not names or any(not name.strip() for name in names) or len(set(names)) != len(names)):
             raise ConfigurationError("document_modelsは空欄・重複のない型名の一覧です")
+
+        # dictの行はモデルを生成せず扱い、指定された型名は文書の照合情報としてだけ保持する。
         serializer = cls(dump_options=dump_options, load_options=load_options)
         serializer._document_models = names
         return serializer
 
-    def with_document_models(self, model_names: Sequence[str]) -> JsonlSerializer:
+    def with_document_models(self,
+        model_names: Sequence[str],
+    ) -> JsonlSerializer:
         """ 版変換用の型名を設定した独立コピーを返す。既存の読書き設定は保持する。
         """
         if self._model_tags:
             raise ConfigurationError("版変換の内部JSONLはdict用のSerializerで構成してください")
         configured = JsonlSerializer.for_dict(
-            document_models=model_names, dump_options=self._dump_options, load_options=self._load_options,
+            document_models=model_names,
+            dump_options=self._dump_options,
+            load_options=self._load_options,
         )
         if self._document_models and set(self._document_models) != set(configured._document_models or ()):
             raise ConfigurationError("JSONLのdocument_modelsと現在モデルの登録名が一致しません")
@@ -115,13 +130,17 @@ class JsonlSerializer:
         """
         return "utf-8"
 
-    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
+    def validate_model_configuration(self,
+        model_binding: ModelBinding[ModelValue],
+    ):
         """ 指定されたモデルで、このSerializerの設定を使えるか確認する。
         """
         # 対応表の構築で未指定の型・重複・衝突を検出する。共有状態へのキャッシュはしない。
         self._prepare_models(model_binding)
 
-    def _prepare_models(self, model_binding: ModelBinding[ModelValue]) -> dict[str, type[ModelValue]]:
+    def _prepare_models(self,
+        model_binding: ModelBinding[ModelValue],
+    ) -> dict[str, type[ModelValue]]:
         """ 型名から許可済みクラスを選ぶための対応表を返す。
         """
         if model_binding.data_mode == "dict":
@@ -151,7 +170,9 @@ class JsonlSerializer:
 
         return models_by_tag
 
-    def _validate_tag_field_collisions(self, model_binding: ModelBinding[ModelValue]):
+    def _validate_tag_field_collisions(self,
+        model_binding: ModelBinding[ModelValue],
+    ):
         """ tagの追加・除去で業務データを上書きしたり失ったりしないようにする。
         """
         # 静的なフィールドを先に確認し、計算フィールド等は実際の出力時にも確認する。
@@ -173,8 +194,9 @@ class JsonlSerializer:
                 if self._tag_field in (field_name, output_name):
                     raise ConfigurationError(f"{model_class.__name__}.{field_name}と" f"tagキー{self._tag_field!r}が衝突します")
 
-    def _build_metadata(
-        self, model_binding: ModelBinding[ModelValue], models_by_tag: Mapping[str, type[ModelValue]],
+    def _build_metadata(self,
+        model_binding: ModelBinding[ModelValue],
+        models_by_tag: Mapping[str, type[ModelValue]],
     ) -> dict[str, Any]:
         """ 確定済みのモデル対応から、ファイル形式の照合情報を作る。
         """
@@ -191,16 +213,19 @@ class JsonlSerializer:
 
         return metadata
 
-    def serialize_metadata_line(
-        self, model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any] | None = None,
+    def serialize_metadata_line(self,
+        model_binding: ModelBinding[ModelValue],
+        *,
+        metadata: dict[str, Any] | None = None,
     ) -> str:
         """ 全件保存と新規追記に使う、改行付きのメタ行を返す。
         """
         models = self._prepare_models(model_binding)
         return self._metadata_line(model_binding, models, metadata)
 
-    def _metadata_line(
-        self, model_binding: ModelBinding[ModelValue], models: Mapping[str, type[ModelValue]],
+    def _metadata_line(self,
+        model_binding: ModelBinding[ModelValue],
+        models: Mapping[str, type[ModelValue]],
         metadata: dict[str, Any] | None,
     ) -> str:
         """ 全件保存と追記に共通のメタ行を作る。モデル対応はここでは再構築しない。
@@ -218,21 +243,26 @@ class JsonlSerializer:
 
         return serialize_json_object(metadata_record, ensure_ascii=self._dump_options.ensure_ascii, indent=None) + "\n"
 
-    def validate_metadata_line(self, serialized_text: str, model_binding: ModelBinding[ModelValue]):
+    def validate_metadata_line(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ):
         """ 追記前にも同じ規則で照合し、利用者のメタは既存の行に残す。
         """
         self.deserialize_metadata_line(serialized_text, model_binding)
 
-    def deserialize_metadata_line(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def deserialize_metadata_line(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
     ) -> dict[str, Any]:
         """ メタ行の構造と内容が、指定モデル・形式に一致するか確認する。
         """
         models = self._prepare_models(model_binding)
         return self._read_metadata(serialized_text, model_binding, models)
 
-    def _read_metadata(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def _read_metadata(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
         models: Mapping[str, type[ModelValue]],
     ) -> dict[str, Any]:
         """ 入力のメタ行を照合し、利用者の値を形式情報と分けて返す。
@@ -266,14 +296,18 @@ class JsonlSerializer:
 
         return cast(dict[str, Any], metadata)
 
-    def serialize_data_lines(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def serialize_data_lines(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> str:
         """ 全件保存・追記に使う、メタ行を含まない本文を返す。
         """
         models = self._prepare_models(model_binding)
         return self._data_lines(rows, model_binding, models)
 
-    def _data_lines(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue],
+    def _data_lines(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
         models_by_tag: Mapping[str, type[ModelValue]],
     ) -> str:
         """ 確定した対応表を全行で共有し、tagの追加とJSON生成へ進む。
@@ -303,7 +337,10 @@ class JsonlSerializer:
 
         return "".join(serialized_lines)
 
-    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def dumps(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> str:
         """ メタ行を含むJSONL全体を、改行付き文字列として返す。
         """
         # 全件置換では古いメタ行も消えるため、ファイルの有無によらず毎回生成する。
@@ -314,8 +351,10 @@ class JsonlSerializer:
 
         return metadata_line + data_lines
 
-    def dumps_document(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *,
+    def dumps_document(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+        *,
         metadata: dict[str, Any],
     ) -> str:
         """ 利用者メタと型の照合情報を先頭行へ保存し、本文は既存の変換へ委譲する。
@@ -323,14 +362,18 @@ class JsonlSerializer:
         models = self._prepare_models(model_binding)
         return self._metadata_line(model_binding, models, metadata) + self._data_lines(rows, model_binding, models)
 
-    def deserialize_data_line(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
+    def deserialize_data_line(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> ModelValue:
         """ 本文1行から、指定型のモデルまたはdictを復元する。
         """
         models = self._prepare_models(model_binding)
         return self._read_data_line(serialized_text, model_binding, models)
 
-    def _read_data_line(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def _read_data_line(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
         models_by_tag: Mapping[str, type[ModelValue]],
     ) -> ModelValue:
         """ 一行の型を選んで復元する。対応表は文書の先頭で確定済み。
@@ -348,13 +391,17 @@ class JsonlSerializer:
         # 許可済みのクラスを選んで検証・生成する。ファイルの型名から任意のクラスは探さない。
         return model_binding.restore_value(data, models_by_tag[tag])
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> list[ModelValue]:
         """ 従来の入口では本文だけを返し、load_documentではメタも受け取れる。
         """
         return self.loads_document(serialized_text, model_binding).rows
 
-    def loads_document(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def loads_document(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         """ JSONL文字列から、指定型の値のリストを復元する。
         """

@@ -35,7 +35,11 @@ class YamlRowsSerializer:
     Object用YAMLのテンプレート合成・既存コメントの継承は行わない。
     """
 
-    def __init__(self, *, dump_options: YamlRowsDumpOptions | None = None, by_alias: bool | None = None):
+    def __init__(self,
+        *,
+        dump_options: YamlRowsDumpOptions | None = None,
+        by_alias: bool | None = None,
+    ):
         # 旧来のby_alias指定も受け付けるが、設定を二か所へ分散させない。
         if dump_options is not None and by_alias is not None:
             raise ConfigurationError("by_aliasはdump_options内か直接指定の片方にしてください")
@@ -46,18 +50,21 @@ class YamlRowsSerializer:
     def encoding(self) -> str:
         return "utf-8"
 
-    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
+    def validate_model_configuration(self,
+        model_binding: ModelBinding[ModelValue],
+    ):
         """ 型情報を持たない一覧で、行の復元先を推測しない。
         """
         if model_binding.data_mode == "mixed":
             raise ConfigurationError(
                 "YAMLの一覧は単一モデルまたはdictを指定してください。"
-                "混在型の版管理にはVersionedRowsRepository.for_modelsを使用できます"
+                "混在型の版管理にはVersionedRowsRepository.for_modelsを使用できます",
             )
 
     def _create_yaml_handler(self) -> Any:
         """ 操作ごとに状態を分離し、文書内の配列を読みやすく字下げする。
         """
+        # YAMLの編集状態を操作ごとに分け、一覧の字下げはこのSerializerの設定だけから決める。
         handler: Any = YAML(typ="rt")
         handler.indent(
             mapping=self._dump_options.indent_mapping,
@@ -66,8 +73,9 @@ class YamlRowsSerializer:
         )
         return handler
 
-    def _encode_rows(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue],
+    def _encode_rows(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
     ) -> list[dict[str, Any]]:
         """ 行の型と辞書のキーを共通処理で確認し、保存用の値へ変換する。
         """
@@ -81,7 +89,9 @@ class YamlRowsSerializer:
             records.append(cast(dict[str, Any], data))
         return records
 
-    def _dump_value(self, value: object) -> str:
+    def _dump_value(self,
+        value: object,
+    ) -> str:
         """ 書き戻せるYAML値かを確認してから文字列を生成する。
         """
         plain_value = to_plain_yaml_value(value, set())
@@ -97,13 +107,19 @@ class YamlRowsSerializer:
             raise SerializationError(f"YAMLへ変換できません: {error}") from error
         return output.getvalue()
 
-    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def dumps(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> str:
         """ レコードだけをトップレベルのlistへ保存する。空一覧は[]になる。
         """
         return self._dump_value(self._encode_rows(rows, model_binding))
 
-    def dumps_document(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
+    def dumps_document(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+        *,
+        metadata: dict[str, Any],
     ) -> str:
         """ メタが空でもmetadata/rowsの形を保ち、文書保存の意図を明示する。
         """
@@ -112,13 +128,17 @@ class YamlRowsSerializer:
         # プレーンな一覧と区別できるよう、メタ付き文書だけはmetadata/rowsの二つに包む。
         return self._dump_value({"metadata": metadata, "rows": self._encode_rows(rows, model_binding)})
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> list[ModelValue]:
         """ listとメタ付き文書のどちらからも、本文のレコードだけを返す。
         """
         return self.loads_document(serialized_text, model_binding).rows
 
-    def loads_document(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def loads_document(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         """ 文書の形を確定し、各行を指定モデルまたはdictへ復元する。
         """
@@ -141,7 +161,7 @@ class YamlRowsSerializer:
         else:
             raise SerializationError(
                 "YAMLの一覧はlist、メタ付き一覧はmetadata/rowsの文書が必要です。"
-                "空一覧は[]と記載してください"
+                "空一覧は[]と記載してください",
             )
 
         # 値の型変換はModelBinding/Pydanticへ任せ、Serializerにモデル固有の規則を持ち込まない。

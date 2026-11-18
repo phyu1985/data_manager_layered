@@ -87,25 +87,42 @@ class CsvHeaderField:
             validate_header_separator(self.separator)
 
     @classmethod
-    def value_only(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
+    def value_only(cls,
+        name: str,
+        *,
+        prefix: str = "",
+    ) -> CsvHeaderField:
         """ 名前のない値へキーを与える。
         """
         return cls(name, separator=None, prefix=prefix)
 
     @classmethod
-    def compact(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
+    def compact(cls,
+        name: str,
+        *,
+        prefix: str = "",
+    ) -> CsvHeaderField:
         """ version0のような連結した名前と値を読む。
         """
         return cls(name, separator="", prefix=prefix)
 
     @classmethod
-    def whitespace(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
+    def whitespace(cls,
+        name: str,
+        *,
+        prefix: str = "",
+    ) -> CsvHeaderField:
         """ version 0のような空白区切りを読む。
         """
         return cls(name, separator=" ", prefix=prefix)
 
     @classmethod
-    def separated(cls, name: str, separator: str = ":", *, prefix: str = "") -> CsvHeaderField:
+    def separated(cls,
+        name: str,
+        separator: str = ":",
+        *,
+        prefix: str = "",
+    ) -> CsvHeaderField:
         """ count: 2のような記号区切りを読む。
         """
         return cls(name, separator=separator, prefix=prefix)
@@ -156,8 +173,11 @@ class CsvKeyValueHeaderOptions:
         raise ConfigurationError("fixed_rows / until_blank_line / until_markerで生成してください")
 
     @classmethod
-    def fixed_rows(
-        cls, row_count: int, *, separator: str | None = None, empty_as_none: bool = True,
+    def fixed_rows(cls,
+        row_count: int,
+        *,
+        separator: str | None = None,
+        empty_as_none: bool = True,
     ) -> CsvKeyValueHeaderOptions:
         """ 先頭の指定件数を読む。separator省略時はCSVの2セルとして扱う。
         """
@@ -166,16 +186,21 @@ class CsvKeyValueHeaderOptions:
         return cls._create("fixed_rows", row_count=row_count, separator=separator, empty_as_none=empty_as_none)
 
     @classmethod
-    def until_blank_line(
-        cls, *, separator: str | None = None, empty_as_none: bool = True,
+    def until_blank_line(cls,
+        *,
+        separator: str | None = None,
+        empty_as_none: bool = True,
     ) -> CsvKeyValueHeaderOptions:
         """ 空のレコードを終端とする例外的な形式を選ぶ。
         """
         return cls._create("blank_line", separator=separator, empty_as_none=empty_as_none)
 
     @classmethod
-    def until_marker(
-        cls, marker: str, *, separator: str | None = None, empty_as_none: bool = True,
+    def until_marker(cls,
+        marker: str,
+        *,
+        separator: str | None = None,
+        empty_as_none: bool = True,
     ) -> CsvKeyValueHeaderOptions:
         """ 指定マーカーを終端とする例外的な形式を選ぶ。
         """
@@ -183,8 +208,11 @@ class CsvKeyValueHeaderOptions:
             raise ConfigurationError("markerは改行のない非空文字列です")
         return cls._create("marker", marker=marker, separator=separator, empty_as_none=empty_as_none)
 
-    def as_text(
-        self, *, separator: str = ":", multiple: bool = False, prefix: str = "",
+    def as_text(self,
+        *,
+        separator: str = ":",
+        multiple: bool = False,
+        prefix: str = "",
     ) -> CsvKeyValueHeaderOptions:
         """ テキストの文法をまとめて指定した新しい設定を返す。元の設定は変更しない。
         """
@@ -193,25 +221,40 @@ class CsvKeyValueHeaderOptions:
         if any(c in prefix for c in "\r\n"):
             raise ConfigurationError("prefixに改行は使えません")
         return type(self)._create(
-            self.boundary, row_count=self.row_count, marker=self.marker,
-            separator=separator, multiple=multiple, prefix=prefix, empty_as_none=self.empty_as_none,
+            self.boundary,
+            row_count=self.row_count,
+            marker=self.marker,
+            separator=separator,
+            multiple=multiple,
+            prefix=prefix,
+            empty_as_none=self.empty_as_none,
         )
 
     @classmethod
-    def _create(
-        cls, boundary: Literal["blank_line", "marker", "fixed_rows"], *,
-        row_count: int | None = None, marker: str | None = None,
-        separator: str | None = None, multiple: bool = False, prefix: str = "",
+    def _create(cls,
+        boundary: Literal["blank_line", "marker", "fixed_rows"],
+        *,
+        row_count: int | None = None,
+        marker: str | None = None,
+        separator: str | None = None,
+        multiple: bool = False,
+        prefix: str = "",
         empty_as_none: bool,
     ) -> CsvKeyValueHeaderOptions:
         """ 確定済みの読み方を不変の設定として保持する。方式の組合せを再検証しない。
         """
         if separator is not None:
             validate_header_separator(separator)
+
+        # 名前付き生成メソッドで確定した境界方式を保存する。読取時に設定の組合せを再判定しない。
         instance = object.__new__(cls)
         for name, value in (
-            ("boundary", boundary), ("row_count", row_count), ("marker", marker),
-            ("separator", separator), ("multiple", multiple), ("prefix", prefix),
+            ("boundary", boundary),
+            ("row_count", row_count),
+            ("marker", marker),
+            ("separator", separator),
+            ("multiple", multiple),
+            ("prefix", prefix),
             ("empty_as_none", empty_as_none),
         ):
             object.__setattr__(instance, name, value)

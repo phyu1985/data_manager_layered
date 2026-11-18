@@ -22,7 +22,10 @@ class RowsDocument(Generic[MetadataValue, ModelValue]):
 
 
 
-def normalize_row_slice(row_slice: slice | None, count: int) -> slice:
+def normalize_row_slice(
+    row_slice: slice | None,
+    count: int,
+) -> slice:
     """ 行範囲を正のstepへ揃える。HDF5と通常一覧で同じ選択規則を使う。
     """
     if row_slice is None:
@@ -33,5 +36,7 @@ def normalize_row_slice(row_slice: slice | None, count: int) -> slice:
         raise ValueError("row_sliceのstart / stop / stepには整数を指定してください")
     if row_slice.step is not None and row_slice.step <= 0:
         raise ValueError("row_sliceのstepには正の整数を指定してください")
+
+    # 負の位置や範囲外の指定を実際の行数へ揃える。逆向きの空範囲もHDF5で読める形にする。
     start, stop, step = row_slice.indices(count)
     return slice(start, max(start, stop), step)

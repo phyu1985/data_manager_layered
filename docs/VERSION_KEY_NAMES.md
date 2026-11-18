@@ -1,89 +1,29 @@
-# config 0とversionを使い分けるサンプル
+# 版ごとに異なる版キー
 
-`examples/version_key_names.py`を上から読むと、次の順で構成されています。
+cast内の名前、ファイル上の名前、テキストの書式は別々に指定します。`config 0`をV0、`version: 1`をV1に使う例です。
 
-1. 現在の`Config`と本文の`Reading`。
-2. 通常項目を変えるupcast/downcast。
-3. 形式・版キー・モデルを接続する`create_repository`。
-4. 保存と再読を実行する`sample_version_key_names`。
+| 指定先 | 指定例 | 意味 |
+|---|---|---|
+| VersionConverter.version_field | "version" | castが使う内部文書の版キー |
+| Repositoryのversion_fields | {0: "config", 1: "version"} | ファイルに書く版キー |
+| V0 Serializerのヘッダ | CsvHeaderField.whitespace("config") | `config 0`という物理書式 |
 
-これは説明用の設定・測定値を使う架空例です。Configは**RowsDocumentのmetadata**として使います。
+Rowsではファイルの版キーをmetadataへ記録し、Objectでは辞書直下へ記録します。現在のConfigモデルへ旧名configを定義する必要はありません。通常項目のlimit→thresholdなどはcastで変換します。
 
-## 実行
+`version_fields={0: None}`ならV0へ版キーを出しません。欠損をV0として読めるため、特別な判別関数は不要です。V1以降で版キーを省く場合や、版が別の場所にある場合はread_versionを明示します。
 
-プロジェクト直下で実行してください。指定する出力先はまだ存在しないフォルダーにします。
+## サンプル
+
+[version_key_names.py](../examples/version_key_names.py)のcreate_repositoryが接続箇所です。入力V0は残し、V1とV0の別名出力を作り、再読結果を確認します。
 
 ```console
 python -m examples.version_key_names outputs/version-key-names
 ```
 
-作るファイルは、V0の入力、V1の出力、V0への別名出力の3つです。
-元のV0ファイルは上書きせず、出力の再読結果と元ファイルのバイト列も確認します。
-見本ファイル：[V0入力](../sample_outputs/version_key_names/source_v0.blocks)、
-[V1出力](../sample_outputs/version_key_names/current_v1.jsonl)、
-[V0再出力](../sample_outputs/version_key_names/export_v0.blocks)。
-
-| 場所 | 版キー | 業務項目 |
+| ファイル | 版表現 | 業務項目 |
 |---|---|---|
-| source_v0.blocks | config 0 | limit: 2.5 |
-| 現在のConfigモデル | version=1 | threshold=2.5 |
-| current_v1.jsonlのmetadata | version: 1 | threshold: 2.5 |
-| export_v0.blocks | config 0 | limit: 2.5 |
+| source_v0.blocks | config 0 | limit |
+| current_v1.jsonl | metadata.version: 1 | threshold |
+| export_v0.blocks | config 0 | limit |
 
-## 三つの指定の役割
-
-```python
-VersionConverter(
-    current_version=1,
-    version_field="version",
-    upcasts={0: upcast_config},
-    downcasts={1: downcast_config},
-)
-```
-
-`version_field`は**cast用の文書直下のキー**です。
-両方のcastで`document["version"]`を参照します。旧ファイルにconfigと書かれていても変えません。
-
-```python
-version_fields={0: "config", 1: "version"}
-```
-
-これは**ファイルのmetadataに書かれる版キー**の対応です。
-V0を読む際はconfigから版を取り、upcast後は現在版のversionをmetadataへ記録します。
-V0へ出力するときは、downcast後にconfigを書きます。古いconfigフィールドを現在のConfigクラスへ定義する必要はありません。
-
-```python
-CsvHeaderField.whitespace("config")
-```
-
-これは**V0ファイルの物理的な書式**です。configと値を空白で区切ります。
-config: 0ならseparated、config0ならcompactを使います。
-
-## castが担当すること
-
-`upcast_config`はlimit→threshold、`downcast_config`はthreshold→limitだけを扱います。
-metadataの版キーの変更と、内部の版番号の更新は共通処理が担当します。
-
-```mermaid
-flowchart TD
-    A[V0ファイル<br/>config 0 / limit] --> B[内部文書<br/>version=0]
-    B --> C[upcast<br/>limitをthresholdへ]
-    C --> D[現在のConfig<br/>version=1 / threshold]
-    D --> E[V1 JSONL<br/>metadata.version=1]
-    D --> F[downcast<br/>thresholdをlimitへ]
-    F --> G[V0の版キーを記録<br/>config=0]
-    G --> H[別名のV0ファイル<br/>config 0 / limit]
-```
-
-## codecとinitの関係
-
-このサンプルでは`VersionedRowsRepository.for_models()`を使います。
-利用側でdecode_current・encode_currentを実装する必要はありません。
-
-内部ではモデル登録からcodecを作り、Objectと同じく`codec=codec`で接続します。
-独自の組み立てにはRowsFunctionCodecを使えます。旧コンストラクターの関数指定は互換用です。
-[共通構成とcodec](VERSIONED_CODECS.md)に両方の接続方法をまとめています。
-
-`Config`はメタのモデル、`Reading`は行モデルです。
-したがってJSONLの`__meta__.models`に入る登録名はreadingで、Configではありません。
-`__meta__.schema_version`も形式管理用であり、ここで扱うファイルの版とは別です。
+見本：[V0入力](../sample_outputs/version_key_names/source_v0.blocks)、[V1出力](../sample_outputs/version_key_names/current_v1.jsonl)、[V0再出力](../sample_outputs/version_key_names/export_v0.blocks)。判別の制約は[共通の版変換](VERSIONED_CODECS.md)を参照してください。

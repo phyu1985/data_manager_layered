@@ -33,14 +33,19 @@ def sample_k(output_directory: Path | None = None) -> RowsDocument[Metadata, Rec
         metadata=CsvHeaderOptions(fields=(CsvHeaderField.compact("Version", prefix="#"),)),
     )
     repository = RowsRepository(
-        model=Record, metadata_model=Metadata, base_directory=Path(__file__).resolve().parent / "csv_data",
+        model=Record,
+        metadata_model=Metadata,
+        base_directory=Path(__file__).resolve().parent / "csv_data",
         serializers_by_extension={".csv": serializer},
     )
     document = repository.load_document("k.csv")
     if output_directory is not None:
         output_directory.mkdir(parents=True, exist_ok=True)
         destination = RowsRepository(
-            model=Record, metadata_model=Metadata, base_directory=output_directory, serializers_by_extension={".csv": serializer},
+            model=Record,
+            metadata_model=Metadata,
+            base_directory=output_directory,
+            serializers_by_extension={".csv": serializer},
         )
         destination.save_document("k.csv", document)
         assert destination.load_document("k.csv") == document

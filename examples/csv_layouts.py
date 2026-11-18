@@ -22,10 +22,14 @@ def sample_a(directory: Path):
         ),
     )
     source = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = source.load_document("a.csv")
@@ -51,10 +55,14 @@ def sample_b(directory: Path):
         ),
     )
     source = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = source.load_document("b.csv")
@@ -81,10 +89,14 @@ def sample_c(directory: Path):
         ),
     )
     source = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = source.load_document("c.csv")
@@ -111,10 +123,14 @@ def sample_d(directory: Path):
         ),
     )
     source = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = source.load_document("d.csv")
@@ -140,10 +156,14 @@ def sample_e(directory: Path):
         ),
     )
     source = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = source.load_document("e.csv")
@@ -168,10 +188,14 @@ def sample_f(directory: Path):
         ),
     )
     source = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = source.load_document("f.csv")
@@ -200,10 +224,14 @@ def sample_g(directory: Path):
         ),
     )
     source = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=dict,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = source.load_document("g.csv")
@@ -218,12 +246,21 @@ def sample_g(directory: Path):
     print("g.csv", document.metadata, document.rows[0])
 
 
-def run(directory: Path, *, pattern: str = "all"):
+def run(
+    directory: Path,
+    *,
+    pattern: str = "all",
+):
     """ 指定した例だけ、または全例を実行する。入力ファイルは変更しない。
     """
     samples = {
-        "a": sample_a, "b": sample_b, "c": sample_c, "d": sample_d,
-        "e": sample_e, "f": sample_f, "g": sample_g,
+        "a": sample_a,
+        "b": sample_b,
+        "c": sample_c,
+        "d": sample_d,
+        "e": sample_e,
+        "f": sample_f,
+        "g": sample_g,
     }
     if pattern != "all" and pattern not in samples:
         raise ValueError("patternはa〜gまたはallを指定してください")

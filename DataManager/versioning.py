@@ -34,7 +34,10 @@ def _require_dict(value: object) -> DictionaryValue:
     return cast(DictionaryValue, value)
 
 
-def _configured_target(version: int | None, current_version: int) -> int | None:
+def _configured_target(
+    version: int | None,
+    current_version: int,
+) -> int | None:
     """ 保存先の既定版を確定する。個々の保存要求はConverter側で改めて照合する。
     """
     if version is not None and (type(version) is not int or not 0 <= version <= current_version):
@@ -56,9 +59,12 @@ class VersionConverter:
     版を確定できない入力は呼出側で拒否し、辻褄合わせのcastで通さない。
     """
 
-    def __init__(
-        self, *, current_version: int, upcasts: Mapping[int, VersionCast],
-        downcasts: Mapping[int, VersionCast], version_field: str = "version",
+    def __init__(self,
+        *,
+        current_version: int,
+        upcasts: Mapping[int, VersionCast],
+        downcasts: Mapping[int, VersionCast],
+        version_field: str = "version",
     ):
         if type(current_version) is not int or current_version < 0:
             raise ConfigurationError("current_versionは0以上の整数が必要です")
@@ -90,7 +96,9 @@ class VersionConverter:
     def version_field(self) -> str:
         return self._version_field
 
-    def _validate_version(self, version: object) -> int:
+    def _validate_version(self,
+        version: object,
+    ) -> int:
         """ 欠損以外の不正値や、未対応の未来版を拒否する。
         """
         # boolはintの派生型だが、TrueをV1として読むのは入力ミスを隠す。
@@ -98,18 +106,25 @@ class VersionConverter:
             raise SerializationError(f"未対応または不正な版番号です: {version!r}")
         return version
 
-    def read_version(self, value: DictionaryValue) -> int:
+    def read_version(self,
+        value: DictionaryValue,
+    ) -> int:
         """ 版項目の欠損だけをV0として扱う。
         """
         return self._validate_version(value.get(self._version_field, 0))
 
-    def to_current(self, value: DictionaryValue) -> DictionaryValue:
+    def to_current(self,
+        value: DictionaryValue,
+    ) -> DictionaryValue:
         """ 版項目がない辞書をV0とし、現在の保存仕様へ引き上げる。
         """
         return self.convert(value, target_version=self._current_version)
 
-    def convert(
-        self, value: DictionaryValue, *, target_version: int, copy_value: VersionCast = deepcopy,
+    def convert(self,
+        value: DictionaryValue,
+        *,
+        target_version: int,
+        copy_value: VersionCast = deepcopy,
     ) -> DictionaryValue:
         """ 必要な経路を確認してから、独立した作業辞書へcastを適用する。
 
@@ -149,8 +164,9 @@ class _VersionFields:
     """ ファイル上の版キーを判別・記録する。Object直下とRowsのメタで同じ規則を使う。
     """
 
-    def __init__(
-        self, converter: VersionConverter, fields: Mapping[int, str | None] | None,
+    def __init__(self,
+        converter: VersionConverter,
+        fields: Mapping[int, str | None] | None,
         read_version: Callable[[DictionaryValue], int] | None,
     ):
         self._converter = converter
@@ -177,9 +193,12 @@ class _VersionFields:
         """
         return dict(self._fields)
 
-    def read(self, value: DictionaryValue) -> int:
+    def read(self,
+        value: DictionaryValue,
+    ) -> int:
         """ 明示した読取関数か版キーから版を確定し、未来版・矛盾を拒否する。
         """
+        # 独自の版判定を指定した場合も、範囲や未来版の確認は共通Converterを通す。
         if self._read_version is not None:
             version = self._read_version(value)
             return self._converter.read_version({self._converter.version_field: version})
@@ -190,6 +209,8 @@ class _VersionFields:
             return 0
         if len(present) != 1:
             raise SerializationError("複数の版キーがあります")
+
+        # 版の値を確認した後、その版で使うキー名とも照合して取り違えを検出する。
         field = next(iter(present))
         raw = value[field]
         version = int(raw) if isinstance(raw, str) and raw.isdecimal() else raw
@@ -198,27 +219,39 @@ class _VersionFields:
             raise SerializationError(f"V{version}の版キーが対応表と一致しません")
         return version
 
-    def _replace(self, value: DictionaryValue, version: int, field: str | None) -> DictionaryValue:
+    def _replace(self,
+        value: DictionaryValue,
+        version: int,
+        field: str | None,
+    ) -> DictionaryValue:
         """ 管理対象のキーだけを除き、指定先へ版を記録する。
         """
+        # 既知の版キーを除いてから一つだけ記録し、業務キーや他のメタは保持する。
         result = {key: item for key, item in value.items() if key not in self._keys}
         if field is not None:
             result[field] = version
         return result
 
-    def stamp(self, value: DictionaryValue, version: int) -> DictionaryValue:
+    def stamp(self,
+        value: DictionaryValue,
+        version: int,
+    ) -> DictionaryValue:
         """ 保存版に対応するファイル上のキーへ版を記録する。
         """
         return self._replace(value, version, self._fields[version])
 
-    def canonical(self, value: DictionaryValue, version: int) -> DictionaryValue:
+    def canonical(self,
+        value: DictionaryValue,
+        version: int,
+    ) -> DictionaryValue:
         """ Objectの現在値を、converterが扱う内部の版キーへ揃える。
         """
         return self._replace(value, version, self._converter.version_field)
 
 
 def _select_version_fields(
-    fields: Mapping[int, str | None] | None, legacy_fields: Mapping[int, str | None] | None,
+    fields: Mapping[int, str | None] | None,
+    legacy_fields: Mapping[int, str | None] | None,
 ) -> Mapping[int, str | None] | None:
     """ Rowsの旧引数は互換入口だけで受け付け、内部では一つの指定へ揃える。
     """
@@ -227,7 +260,11 @@ def _select_version_fields(
     return fields if fields is not None else legacy_fields
 
 
-def _output_version(target: int | None, configured: int | None, converter: VersionConverter) -> int:
+def _output_version(
+    target: int | None,
+    configured: int | None,
+    converter: VersionConverter,
+) -> int:
     """ 呼出時の指定、構成時の指定、現在版の順で保存版を選ぶ。
     """
     selected = target if target is not None else configured
@@ -235,7 +272,10 @@ def _output_version(target: int | None, configured: int | None, converter: Versi
     return converter.read_version({converter.version_field: version})
 
 
-def _decode_value(codec: VersionCodec[DocumentValue], value: DictionaryValue) -> DocumentValue:
+def _decode_value(
+    codec: VersionCodec[DocumentValue],
+    value: DictionaryValue,
+) -> DocumentValue:
     """ 現在版のcodecを呼び、利用側へ返すモデル検証例外を統一する。
     """
     try:
@@ -245,7 +285,9 @@ def _decode_value(codec: VersionCodec[DocumentValue], value: DictionaryValue) ->
 
 
 def _encode_value(
-    codec: VersionCodec[DocumentValue], value: DocumentValue, converter: VersionConverter,
+    codec: VersionCodec[DocumentValue],
+    value: DocumentValue,
+    converter: VersionConverter,
 ) -> DictionaryValue:
     """ codecの出力を確認し、現在版を出発点とするcastへ渡せる辞書を返す。
     """
@@ -265,9 +307,12 @@ class VersionedObjectRepository(Generic[DocumentValue]):
     version_fieldsはファイル直下の版キー。テンプレートは出力版と拡張子で選ぶ。
     """
 
-    def __init__(
-        self, *, repository: ObjectRepository[DictionaryValue], converter: VersionConverter,
-        codec: VersionCodec[DocumentValue] | None = None, target_version: int | None = None,
+    def __init__(self,
+        *,
+        repository: ObjectRepository[DictionaryValue],
+        converter: VersionConverter,
+        codec: VersionCodec[DocumentValue] | None = None,
+        target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
         version_fields: Mapping[int, str | None] | None = None,
         templates_by_version: Mapping[int, Mapping[str, str | Path]] | None = None,
@@ -306,9 +351,12 @@ class VersionedObjectRepository(Generic[DocumentValue]):
             self._templates_by_version[version] = normalized
 
     @classmethod
-    def for_model(
-        cls, *, repository: ObjectRepository[DictionaryValue], converter: VersionConverter,
-        model: type[ObjectModel], target_version: int | None = None,
+    def for_model(cls,
+        *,
+        repository: ObjectRepository[DictionaryValue],
+        converter: VersionConverter,
+        model: type[ObjectModel],
+        target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
         version_fields: Mapping[int, str | None] | None = None,
         templates_by_version: Mapping[int, Mapping[str, str | Path]] | None = None,
@@ -316,23 +364,38 @@ class VersionedObjectRepository(Generic[DocumentValue]):
         """ 現在モデル一つのcodecを構成し、標準のRepository接続へ渡す。
         """
         codec = ObjectModelCodec(
-            model=model, version_field=converter.version_field, current_version=converter.current_version,
+            model=model,
+            version_field=converter.version_field,
+            current_version=converter.current_version,
         )
         return VersionedObjectRepository(
-            repository=repository, converter=converter, codec=codec, target_version=target_version,
-            read_version=read_version, version_fields=version_fields, templates_by_version=templates_by_version,
+            repository=repository,
+            converter=converter,
+            codec=codec,
+            target_version=target_version,
+            read_version=read_version,
+            version_fields=version_fields,
+            templates_by_version=templates_by_version,
         )
 
-    def for_version(self, target_version: int | None) -> VersionedObjectRepository[DocumentValue]:
+    def for_version(self,
+        target_version: int | None,
+    ) -> VersionedObjectRepository[DocumentValue]:
         """ codecや読取規則を保ち、保存版だけを変えた独立した構成を返す。
         """
         return VersionedObjectRepository(
-            repository=self._repository, converter=self._converter, codec=self._codec,
-            target_version=target_version, read_version=self._read_version,
-            version_fields=self._version_fields.configuration, templates_by_version=self._templates_by_version,
+            repository=self._repository,
+            converter=self._converter,
+            codec=self._codec,
+            target_version=target_version,
+            read_version=self._read_version,
+            version_fields=self._version_fields.configuration,
+            templates_by_version=self._templates_by_version,
         )
 
-    def load(self, path: str | Path) -> DocumentValue:
+    def load(self,
+        path: str | Path,
+    ) -> DocumentValue:
         """ 生の項目を辞書で読み、現在版へcastしてからcodecで復元する。
         """
         # ファイル直下から版を判別し、cast用の内部キーにも記録する。
@@ -344,9 +407,12 @@ class VersionedObjectRepository(Generic[DocumentValue]):
         current = self._version_fields.canonical(current, self._converter.current_version)
         return _decode_value(self._codec, current)
 
-    def save(
-        self, path: str | Path, value: DocumentValue, *,
-        target_version: int | None = None, overwrite: bool = False,
+    def save(self,
+        path: str | Path,
+        value: DocumentValue,
+        *,
+        target_version: int | None = None,
+        overwrite: bool = False,
     ):
         """ 現在値をcodecで辞書化し、保存版へcastして出力する。
         """
@@ -367,8 +433,12 @@ class VersionedObjectRepository(Generic[DocumentValue]):
 
         # 保存項目はcast結果に限定し、既存文書からは書式だけを引き継ぐ。
         self._repository.save(
-            path, output, overwrite=overwrite, merge_existing=False,
-            preserve_existing_comments=True, template_name=template,
+            path,
+            output,
+            overwrite=overwrite,
+            merge_existing=False,
+            preserve_existing_comments=True,
+            template_name=template,
         )
 
 
@@ -379,9 +449,12 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
     version_fieldsの対象はメタ内の版キー。メタの型と既定値はcodecが管理する。
     """
 
-    def __init__(
-        self, *, repository: RowsRepository[DictionaryValue], converter: VersionConverter,
-        codec: RowsCodec[MetadataValue, ModelValue] | None = None, target_version: int | None = None,
+    def __init__(self,
+        *,
+        repository: RowsRepository[DictionaryValue],
+        converter: VersionConverter,
+        codec: RowsCodec[MetadataValue, ModelValue] | None = None,
+        target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
         version_fields: Mapping[int, str | None] | None = None,
         # 旧呼出しの互換引数。メタ型も新規構成ではcodecへ指定する。
@@ -403,7 +476,9 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
             if decode_current is None or encode_current is None:
                 raise ConfigurationError("codecかdecode_current / encode_currentの組を指定してください")
             codec = RowsFunctionCodec(
-                decode_current=decode_current, encode_current=encode_current, metadata_model=metadata_model,
+                decode_current=decode_current,
+                encode_current=encode_current,
+                metadata_model=metadata_model,
                 metadata_defaults=self._version_fields.stamp({}, converter.current_version),
             )
 
@@ -418,10 +493,14 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         self._read_version = read_version
 
     @classmethod
-    def for_models(
-        cls, *, repository: RowsRepository[DictionaryValue], converter: VersionConverter,
-        metadata_model: type[OtherMetadata], model_tags: Mapping[type[RowModel], str],
-        tag_field: str = "type", target_version: int | None = None,
+    def for_models(cls,
+        *,
+        repository: RowsRepository[DictionaryValue],
+        converter: VersionConverter,
+        metadata_model: type[OtherMetadata],
+        model_tags: Mapping[type[RowModel], str],
+        tag_field: str = "type",
+        target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
         version_fields: Mapping[int, str | None] | None = None,
         metadata_version_fields: Mapping[int, str | None] | None = None,
@@ -431,28 +510,45 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         fields = _select_version_fields(version_fields, metadata_version_fields)
         field = (fields or {}).get(converter.current_version, converter.version_field)
         defaults = {field: converter.current_version} if field is not None else {}
+
+        # 現在の行・メタモデルと固定型名をcodecへ集約し、Repositoryへ同じ対応を重ねて定義しない。
         codec = RowsModelCodec(
-            metadata_model=metadata_model, model_tags=model_tags, tag_field=tag_field,
-            version_field=converter.version_field, current_version=converter.current_version,
+            metadata_model=metadata_model,
+            model_tags=model_tags,
+            tag_field=tag_field,
+            version_field=converter.version_field,
+            current_version=converter.current_version,
             metadata_defaults=defaults,
         )
         return VersionedRowsRepository(
-            repository=repository, converter=converter, codec=codec, target_version=target_version,
-            read_version=read_version, version_fields=fields,
+            repository=repository,
+            converter=converter,
+            codec=codec,
+            target_version=target_version,
+            read_version=read_version,
+            version_fields=fields,
         )
 
-    def for_version(self, target_version: int | None) -> VersionedRowsRepository[MetadataValue, ModelValue]:
+    def for_version(self,
+        target_version: int | None,
+    ) -> VersionedRowsRepository[MetadataValue, ModelValue]:
         """ codecや読取規則を保ち、保存版だけを変えた独立した構成を返す。
         """
         return VersionedRowsRepository(
-            repository=self._repository, converter=self._converter, codec=self._codec,
-            target_version=target_version, read_version=self._read_version,
+            repository=self._repository,
+            converter=self._converter,
+            codec=self._codec,
+            target_version=target_version,
+            read_version=self._read_version,
             version_fields=self._version_fields.configuration,
         )
 
-    def _document(self, value: DictionaryValue) -> RowsDocument[DictionaryValue, DictionaryValue]:
+    def _document(self,
+        value: DictionaryValue,
+    ) -> RowsDocument[DictionaryValue, DictionaryValue]:
         """ cast結果からメタと行を取り出し、文書の版キーを揃える。
         """
+        # castの戻り値を文書の形へ揃え、保存先に記録するメタ内の版キーも合わせる。
         metadata = dict(_require_dict(value.get("metadata")))
         raw_rows = value.get("rows")
         if not isinstance(raw_rows, list):
@@ -461,13 +557,16 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         version = self._converter.read_version(value)
         return RowsDocument(metadata=self._version_fields.stamp(metadata, version), rows=rows)
 
-    def _decode_document(self, document: RowsDocument[DictionaryValue, DictionaryValue]) -> RowsDocument[MetadataValue, ModelValue]:
+    def _decode_document(self,
+        document: RowsDocument[DictionaryValue, DictionaryValue],
+    ) -> RowsDocument[MetadataValue, ModelValue]:
         """ メタと行をまとめて現在版へ変換し、codecで型を確定する。
         """
         # ファイル固有の版キーを内部の共通位置へ置き、文書全体をcastする。
         payload = {
             self._converter.version_field: self._version_fields.read(document.metadata),
-            "metadata": document.metadata, "rows": document.rows,
+            "metadata": document.metadata,
+            "rows": document.rows,
         }
         current = self._converter.to_current(payload)
 
@@ -475,8 +574,9 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         normalized = self._document(current)
         return _decode_value(self._codec, {**current, "metadata": normalized.metadata, "rows": normalized.rows})
 
-    def _encode_document(
-        self, document: RowsDocument[MetadataValue, ModelValue], version: int,
+    def _encode_document(self,
+        document: RowsDocument[MetadataValue, ModelValue],
+        version: int,
     ) -> RowsDocument[DictionaryValue, DictionaryValue]:
         """ 現在文書を辞書へ戻し、メタと行を出力版へ一緒に変換する。
         """
@@ -486,25 +586,37 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
 
         return self._document(self._converter.convert(current, target_version=version))
 
-    def load(self, path: str | Path, *, row_slice: slice | None = None) -> list[ModelValue]:
+    def load(self,
+        path: str | Path,
+        *,
+        row_slice: slice | None = None,
+    ) -> list[ModelValue]:
         """ 全体の版変換後に指定行を返す。メタも必要ならload_documentを使う。
         """
         return self.load_document(path, row_slice=row_slice).rows
 
     @overload
-    def load_document(
-        self, path: str | Path, *, metadata_model: type[OtherMetadata], row_slice: slice | None = None,
+    def load_document(self,
+        path: str | Path,
+        *,
+        metadata_model: type[OtherMetadata],
+        row_slice: slice | None = None,
     ) -> RowsDocument[OtherMetadata, ModelValue]:
         ...
 
     @overload
-    def load_document(
-        self, path: str | Path, *, row_slice: slice | None = None,
+    def load_document(self,
+        path: str | Path,
+        *,
+        row_slice: slice | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue]:
         ...
 
-    def load_document(
-        self, path: str | Path, *, metadata_model: type[OtherMetadata] | None = None, row_slice: slice | None = None,
+    def load_document(self,
+        path: str | Path,
+        *,
+        metadata_model: type[OtherMetadata] | None = None,
+        row_slice: slice | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[OtherMetadata, ModelValue]:
         """ 文書全体のcastを終えてから行を選び、メタと一緒に返す。
         """
@@ -522,19 +634,23 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         metadata = ModelBinding(type(document.metadata)).to_dict(document.metadata, by_alias=False)
         return RowsDocument(metadata=ModelBinding(metadata_model).restore_value(metadata), rows=selected.rows)
 
-    def iter_documents(
-        self, path: str | Path, *, chunk_size: int = 1000,
+    def iter_documents(self,
+        path: str | Path,
+        *,
+        chunk_size: int = 1000,
     ) -> Generator[RowsDocument[MetadataValue, ModelValue], None, None]:
         """ castが参照する全体を保持し、現在版へ変換してから分割する。
         """
         if type(chunk_size) is not int or chunk_size <= 0:
             raise ValueError("chunk_sizeには正の整数を指定してください")
+
+        # castは他の行や件数も参照できるため、全体の変換が済んだ現在モデルを分割する。
         document = self.load_document(path)
         for start in range(0, len(document.rows), chunk_size):
             yield RowsDocument(metadata=document.metadata, rows=document.rows[start:start + chunk_size])
 
-    def update_document(
-        self, path: str | Path,
+    def update_document(self,
+        path: str | Path,
         update: Callable[[RowsDocument[MetadataValue, ModelValue]], RowsDocument[MetadataValue, ModelValue]],
     ):
         """ 現在モデルを変更し、元の保存版へ戻すまで同じロックで保護する。
@@ -553,17 +669,27 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         # 読取からcast・変更・保存までを、元のRepositoryの一つのロックで保護する。
         self._repository.update_document(path, convert_and_update)
 
-    def append(self, path: str | Path, rows: Iterable[ModelValue]):
+    def append(self,
+        path: str | Path,
+        rows: Iterable[ModelValue],
+    ):
         """ 元の保存版を保って行を追加する。全件の変換と保存を一つのロックで保護する。
         """
         added = list(rows)
         if not added:
             return
-        self.update_document(path, lambda document: RowsDocument(metadata=document.metadata, rows=[*document.rows, *added]))
+        self.update_document(
+            path,
+            lambda document: RowsDocument(metadata=document.metadata, rows=[*document.rows, *added]),
+        )
 
-    def save(
-        self, path: str | Path, rows: Sequence[ModelValue], *, overwrite: bool = False,
-        target_version: int | None = None, metadata: MetadataValue | None = None,
+    def save(self,
+        path: str | Path,
+        rows: Sequence[ModelValue],
+        *,
+        overwrite: bool = False,
+        target_version: int | None = None,
+        metadata: MetadataValue | None = None,
     ):
         """ 行一覧を全件保存する。省略したメタはcodecの現在モデルで補う。
         """
@@ -575,21 +701,31 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
             except (ValidationError, SerializationError) as error:
                 raise SerializationError("メタ情報が必要です。metadataを指定するかsave_documentを使ってください") from error
         self.save_document(
-            path, RowsDocument(metadata=metadata, rows=list(rows)), overwrite=overwrite, target_version=target_version,
+            path,
+            RowsDocument(metadata=metadata, rows=list(rows)),
+            overwrite=overwrite,
+            target_version=target_version,
         )
 
-    def save_document(
-        self, path: str | Path, document: RowsDocument[OtherMetadata, ModelValue], *,
-        target_version: int | None = None, overwrite: bool = False, metadata_by_alias: bool = False,
+    def save_document(self,
+        path: str | Path,
+        document: RowsDocument[OtherMetadata, ModelValue],
+        *,
+        target_version: int | None = None,
+        overwrite: bool = False,
+        metadata_by_alias: bool = False,
     ):
         """ 現在文書をcodecで辞書化し、メタと行を一緒にdowncastして保存する。
         """
         if metadata_by_alias:
             raise ConfigurationError("版付きメタの出力名変更はcastで指定してください。metadata_by_aliasはFalseです")
 
+        # 呼出時・構築時の指定から保存版を選び、メタと本文を一緒に出力版へ変換する。
         version = _output_version(target_version, self._target_version, self._converter)
         current_document = cast(RowsDocument[MetadataValue, ModelValue], document)
         converted = self._encode_document(current_document, version)
+
+        # 変換済みの文書だけを元のRepositoryへ渡し、排他と原子的保存を委譲する。
         self._repository.save_document(path, converted, overwrite=overwrite)
 
 
@@ -600,9 +736,12 @@ class VersionedWaveformRepository(Generic[MetadataValue]):
     V0 / V1の物理形式は元のBinaryRepositoryが選び、項目や値の変更はcastへ任せる。
     """
 
-    def __init__(
-        self, *, repository: BinaryRepository[DictionaryValue], converter: VersionConverter,
-        codec: VersionCodec[WaveformDocument[MetadataValue]], target_version: int | None = None,
+    def __init__(self,
+        *,
+        repository: BinaryRepository[DictionaryValue],
+        converter: VersionConverter,
+        codec: VersionCodec[WaveformDocument[MetadataValue]],
+        target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
     ):
         self._repository = repository
@@ -613,30 +752,44 @@ class VersionedWaveformRepository(Generic[MetadataValue]):
         self._version_fields = _VersionFields(converter, None, read_version)
 
     @classmethod
-    def for_model(
-        cls, *, repository: BinaryRepository[DictionaryValue], converter: VersionConverter,
-        model: type[OtherMetadata], target_version: int | None = None,
+    def for_model(cls,
+        *,
+        repository: BinaryRepository[DictionaryValue],
+        converter: VersionConverter,
+        model: type[OtherMetadata],
+        target_version: int | None = None,
         read_version: Callable[[DictionaryValue], int] | None = None,
     ) -> VersionedWaveformRepository[OtherMetadata]:
         """ 現在Metaのcodecを自動構成し、配列と一緒に扱う入口を作る。
         """
         return VersionedWaveformRepository(
-            repository=repository, converter=converter,
+            repository=repository,
+            converter=converter,
             codec=WaveformModelCodec(
-                metadata_model=model, version_field=converter.version_field, current_version=converter.current_version,
+                metadata_model=model,
+                version_field=converter.version_field,
+                current_version=converter.current_version,
             ),
-            target_version=target_version, read_version=read_version,
+            target_version=target_version,
+            read_version=read_version,
         )
 
-    def for_version(self, target_version: int | None) -> VersionedWaveformRepository[MetadataValue]:
+    def for_version(self,
+        target_version: int | None,
+    ) -> VersionedWaveformRepository[MetadataValue]:
         """ 読取規則とcodecを保ち、保存版だけを切り替えた構成を返す。
         """
         return VersionedWaveformRepository(
-            repository=self._repository, converter=self._converter, codec=self._codec,
-            target_version=target_version, read_version=self._read_version,
+            repository=self._repository,
+            converter=self._converter,
+            codec=self._codec,
+            target_version=target_version,
+            read_version=self._read_version,
         )
 
-    def load(self, path: str | Path) -> WaveformDocument[MetadataValue]:
+    def load(self,
+        path: str | Path,
+    ) -> WaveformDocument[MetadataValue]:
         """ 生の波形文書をupcastし、現在Metaと配列へ復元する。
         """
         # Serializerが物理形式から版と配列を復元した後で、文書全体をcastする。
@@ -645,24 +798,31 @@ class VersionedWaveformRepository(Generic[MetadataValue]):
 
         # 読込直後の配列には外部の参照がない。メタだけを複製してcastへ渡す。
         current = self._converter.convert(
-            source, target_version=self._converter.current_version,
+            source,
+            target_version=self._converter.current_version,
             copy_value=lambda value: copy_waveform(value, protect_data=False),
         )
         current = self._version_fields.canonical(current, self._converter.current_version)
         return _decode_value(self._codec, current)
 
-    def save(
-        self, path: str | Path, value: WaveformDocument[MetadataValue], *,
-        target_version: int | None = None, overwrite: bool = False,
+    def save(self,
+        path: str | Path,
+        value: WaveformDocument[MetadataValue],
+        *,
+        target_version: int | None = None,
+        overwrite: bool = False,
     ):
         """ 配列をJSON化せずdowncastし、選択した物理形式へ保存する。
         """
+        # 保存版を決め、型付きメタと主配列を版変換へ渡す共通辞書へ戻す。
         version = _output_version(target_version, self._target_version, self._converter)
         current = _encode_value(self._codec, value, self._converter)
 
         # 配列は読取専用ビューで共有する。値を変えるcastは新しい配列を作る。
         output = self._converter.convert(
-            current, target_version=version, copy_value=lambda value: copy_waveform(value, protect_data=True),
+            current,
+            target_version=version,
+            copy_value=lambda value: copy_waveform(value, protect_data=True),
         )
         output = self._version_fields.canonical(output, version)
         self._repository.save(path, output, overwrite=overwrite)

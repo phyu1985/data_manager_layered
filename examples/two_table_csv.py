@@ -47,19 +47,26 @@ def sample_aa(directory: Path):
     """ AAの三つの先頭メタと、下段直前のnumberをまとめて読む。
     """
     serializer = TwoTableCsvSerializer(
-        upper_header=CsvHeaderOptions(fields=(
-            CsvHeaderField.compact('version'),
-            CsvHeaderField.separated('count'), CsvHeaderField.separated('max_index'),
-        )),
+        upper_header=CsvHeaderOptions(
+            fields=(
+                CsvHeaderField.compact('version'),
+                CsvHeaderField.separated('count'),
+                CsvHeaderField.separated('max_index'),
+            ),
+        ),
         lower_header=CsvHeaderOptions(fields=(CsvHeaderField.separated('number'),)),
         upper_options=CsvOptions(column_prefix="#", strip_column_names=True),
         lower_options=CsvOptions(column_prefix="#", strip_column_names=True),
     )
     source = ObjectRepository(
-        model=TablesDocument, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=TablesDocument,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = ObjectRepository(
-        model=TablesDocument, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=TablesDocument,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = FileService(repository=source, path="AA.csv").load()
@@ -77,22 +84,33 @@ def sample_aaa(directory: Path):
     """ AAAの両段で余分な末尾空セルを許容し、二つのモデルへ復元する。
     """
     serializer = TwoTableCsvSerializer(
-        upper_header=CsvHeaderOptions(fields=(
-            CsvHeaderField.compact('version'), CsvHeaderField.separated('count'),
-        )),
+        upper_header=CsvHeaderOptions(
+            fields=(
+                CsvHeaderField.compact('version'),
+                CsvHeaderField.separated('count'),
+            ),
+        ),
         lower_header=CsvHeaderOptions(fields=(CsvHeaderField.separated('number'),)),
         upper_options=CsvOptions(
-            column_prefix="#", strip_column_names=True, allow_trailing_empty_columns=True,
+            column_prefix="#",
+            strip_column_names=True,
+            allow_trailing_empty_columns=True,
         ),
         lower_options=CsvOptions(
-            column_prefix="#", strip_column_names=True, allow_trailing_empty_columns=True,
+            column_prefix="#",
+            strip_column_names=True,
+            allow_trailing_empty_columns=True,
         ),
     )
     source = ObjectRepository(
-        model=TablesDocument, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=TablesDocument,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     destination = ObjectRepository(
-        model=TablesDocument, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=TablesDocument,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
 
     document = FileService(repository=source, path="AAA.csv").load()
@@ -106,7 +124,11 @@ def sample_aaa(directory: Path):
     print("AAA.csv:", document.metadata, len(document.upper), len(document.lower))
 
 
-def run(directory: Path, *, pattern: str = "all"):
+def run(
+    directory: Path,
+    *,
+    pattern: str = "all",
+):
     """ 入力を変更せず、指定したパターンを未作成の出力先で実行する。
     """
     if pattern not in {"all", "AA", "AAA"}:

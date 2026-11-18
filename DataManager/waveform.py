@@ -59,7 +59,10 @@ class WaveformDecryptError(SerializationError):
     """
 
 
-def _parse_integer(value: object, field_name: str) -> int:
+def _parse_integer(
+    value: object,
+    field_name: str,
+) -> int:
     """ ヘッダーの整数値を解釈し、浮動小数の切り捨てやboolの混入を拒否する。
     """
     if isinstance(value, bool) or not isinstance(value, (int, str)):
@@ -80,7 +83,11 @@ class BinaryWaveformSerializer:
     入力ストリームの寿命は操作単位で管理し、返す配列はストリームから独立させる。
     """
 
-    def __init__(self, *, options: WaveformOptions | None = None, version_field: str = "version"):
+    def __init__(self,
+        *,
+        options: WaveformOptions | None = None,
+        version_field: str = "version",
+    ):
         """ 正式なV0文法のハンドラと、文書上の版キーを固定する。
         """
         if not version_field.strip() or version_field in {"metadata", "data", "retained_values"}:
@@ -88,7 +95,11 @@ class BinaryWaveformSerializer:
         self._options = options or WaveformOptions()
         self._version_field = version_field
 
-    def _prepare_stream(self, source: BinaryIO, path: Path, resources: ExitStack) -> BinaryIO:
+    def _prepare_stream(self,
+        source: BinaryIO,
+        path: Path,
+        resources: ExitStack,
+    ) -> BinaryIO:
         """ 復号後の、seek可能なストリームを選ぶ。
         """
         decrypt = self._options.decrypt
@@ -97,6 +108,7 @@ class BinaryWaveformSerializer:
         if decrypt == "none":
             return source
 
+        # 暗号化と決まった入力だけを外部ハンドラへ渡し、復号できない場合は生のバイナリとして読み進めない。
         decryptor = decrypt if callable(decrypt) else self._options.decryptor
         if decryptor is None:
             raise WaveformDecryptError("復号が必要ですがdecryptorが指定されていません")
@@ -115,7 +127,9 @@ class BinaryWaveformSerializer:
         except Exception as error:
             raise WaveformDecryptError(f"復号処理に失敗しました: {error}") from error
 
-    def _read_header(self, stream: BinaryIO) -> WaveformHeader:
+    def _read_header(self,
+        stream: BinaryIO,
+    ) -> WaveformHeader:
         """ 外部解析の結果を受け取り、開始位置の基本条件を確認する。
         """
         header_reader = self._options.header_reader
@@ -123,6 +137,7 @@ class BinaryWaveformSerializer:
             raise ConfigurationError("正式な境界を求めるheader_readerを指定してください")
 
         # 社内固有の項目名や位置の計算方法は、このコールバックから持ち出さない。
+        # 先頭へ戻して正式なヘッダ読取を呼び、返された本体位置を共通の検証へ通す。
         stream.seek(0)
         try:
             parsed_header = header_reader(stream)
@@ -131,7 +146,9 @@ class BinaryWaveformSerializer:
 
         return self._validate_header_result(parsed_header)
 
-    def _validate_header_result(self, result: object) -> WaveformHeader:
+    def _validate_header_result(self,
+        result: object,
+    ) -> WaveformHeader:
         """ 外部処理の返却値を確認し、ライブラリ側で扱えるヘッダーへ揃える。
         """
         if not isinstance(result, WaveformHeader):
@@ -152,11 +169,14 @@ class BinaryWaveformSerializer:
 
         return WaveformHeader(values=normalized_values, data_offset=result.data_offset)
 
-    def _read_channels(
-        self, header: Mapping[str, Any], *, source: Literal["auto", "list", "mask"] | None = None,
+    def _read_channels(self,
+        header: Mapping[str, Any],
+        *,
+        source: Literal["auto", "list", "mask"] | None = None,
     ) -> list[int]:
         """ チャネルの指定方法を選び、重複のない順序付き一覧へ戻す。
         """
+        # 明示された一覧かマスクを共通のチャネル順へ直し、後段の配列shapeと対応させる。
         source = source or self._options.channel_source
         if source in ("auto", "list") and "channels" in header:
             channel_values = header["channels"]
@@ -180,8 +200,11 @@ class BinaryWaveformSerializer:
             raise WaveformFormatError("チャネルは重複のない0以上の整数を1個以上指定してください")
         return channels
 
-    def _read_array(
-        self, stream: BinaryIO, header: WaveformHeader, *, first_sample_only: bool,
+    def _read_array(self,
+        stream: BinaryIO,
+        header: WaveformHeader,
+        *,
+        first_sample_only: bool,
     ) -> tuple[WaveformArray, list[int], dict[str, Any]]:
         """ 正規化した項目を確認し、必要なデータだけを読み出す。
         """
@@ -230,7 +253,9 @@ class BinaryWaveformSerializer:
         # frombufferの参照元が閉じても利用でき、呼び出し元が安全に編集できる配列を返す。
         return cast(WaveformArray, array.copy()), channels, normalized_header
 
-    def dumps(self, value: dict[str, Any]) -> bytes:
+    def dumps(self,
+        value: dict[str, Any],
+    ) -> bytes:
         """ V0文書を16bit本体へ戻し、正式な生成関数のヘッダと結合する。
         """
         if type(value.get(self._version_field)) is not int or value[self._version_field] != 0:
@@ -298,7 +323,10 @@ class BinaryWaveformSerializer:
                 raise WaveformFormatError("encryptorはbytesを返してください")
         return serialized
 
-    def _load_from_stream(self, source: BinaryIO, path: Path) -> dict[str, Any]:
+    def _load_from_stream(self,
+        source: BinaryIO,
+        path: Path,
+    ) -> dict[str, Any]:
         """ 復号資源を解放し、ストリームから独立したV0文書を返す。
         """
         # 復号・ヘッダ解析・本体復元を同じ資源管理の中で完了させる。
@@ -309,24 +337,32 @@ class BinaryWaveformSerializer:
             array, channels, header_values = self._read_array(stream, header, first_sample_only=False)
             # V0とHDF5を同じ文書構造へ揃え、その後の版変換に独自の型を持ち込まない。
             return {
-                self._version_field: 0, "metadata": {**header_values, "channels": channels},
-                "data": array, "retained_values": {},
+                self._version_field: 0,
+                "metadata": {**header_values, "channels": channels},
+                "data": array,
+                "retained_values": {},
             }
 
-    def load_file(self, path: str | Path) -> dict[str, Any]:
+    def load_file(self,
+        path: str | Path,
+    ) -> dict[str, Any]:
         """ ファイルから、ヘッダーと全サンプルを復元する。
         """
         resolved_path = Path(path).resolve()
         with resolved_path.open("rb") as source:
             return self._load_from_stream(source, resolved_path)
 
-    def loads(self, serialized: bytes) -> dict[str, Any]:
+    def loads(self,
+        serialized: bytes,
+    ) -> dict[str, Any]:
         """ メモリ上のバイト列から、ヘッダーと全サンプルを復元する。
         """
         with BytesIO(serialized) as source:
             return self._load_from_stream(source, Path("<memory>"))
 
-    def peek_first_sample(self, path: str | Path) -> WaveformArray:
+    def peek_first_sample(self,
+        path: str | Path,
+    ) -> WaveformArray:
         """ 全サンプルを読み込まず、先頭1サンプルだけを独立した配列で返す。
         """
         resolved_path = Path(path).resolve()
@@ -341,9 +377,12 @@ class WaveformRepository:
     """ V0をWaveformDocumentで読み書きし、peekは配列を返す。排他とパスも担当する。
     """
 
-    def __init__(
-        self, *, base_directory: Path, options: WaveformOptions | None = None,
-        lock_timeout_seconds: float = 10, commit_guard: CommitGuard | None = None,
+    def __init__(self,
+        *,
+        base_directory: Path,
+        options: WaveformOptions | None = None,
+        lock_timeout_seconds: float = 10,
+        commit_guard: CommitGuard | None = None,
         version_field: str = "version",
     ):
         validate_lock_timeout(lock_timeout_seconds)
@@ -351,12 +390,18 @@ class WaveformRepository:
         self._options = options or WaveformOptions()
         self._version_field = version_field
         self._codec = WaveformModelCodec[dict[str, Any]](
-            metadata_model=dict, version_field=version_field, current_version=0,
+            metadata_model=dict,
+            version_field=version_field,
+            current_version=0,
         )
         self._lock_timeout_seconds = lock_timeout_seconds
         self._commit_guard = commit_guard
 
-    def load(self, path: str | Path, *, options: WaveformOptions | None = None) -> WaveformDocument[dict[str, Any]]:
+    def load(self,
+        path: str | Path,
+        *,
+        options: WaveformOptions | None = None,
+    ) -> WaveformDocument[dict[str, Any]]:
         """ ロック中に波形ファイル全体を復元する。
         """
         # 対象パスと読取設定を確定し、この操作で使うSerializerを用意する。
@@ -366,8 +411,11 @@ class WaveformRepository:
         with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds, read_only=True):
             return self._codec.decode(serializer.load_file(target_path))
 
-    def save(
-        self, path: str | Path, value: WaveformDocument[dict[str, Any]], *, overwrite: bool = False,
+    def save(self,
+        path: str | Path,
+        value: WaveformDocument[dict[str, Any]],
+        *,
+        overwrite: bool = False,
         options: WaveformOptions | None = None,
     ):
         """ 書込ハンドラで波形全体を生成し、保存先をアトミックに置換する。
@@ -385,7 +433,11 @@ class WaveformRepository:
                 raise FileExistsError(target)
             write_file_atomically(target, serialized, commit_guard=self._commit_guard)
 
-    def peek(self, path: str | Path, *, options: WaveformOptions | None = None) -> WaveformArray:
+    def peek(self,
+        path: str | Path,
+        *,
+        options: WaveformOptions | None = None,
+    ) -> WaveformArray:
         """ ロック中に先頭1サンプルを読み、全件読み込みより軽いプレビューを返す。
         """
         # 対象パスと読取設定を確定し、この操作で使うSerializerを用意する。

@@ -87,16 +87,26 @@ def verify_registered_rows_types(directory: Path):
     repository = VersionedRowsRepository.for_models(
         repository=RowsRepository(model=dict, base_directory=directory),
         converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
-        metadata_model=AnalysisMetadata, model_tags=model_tags,
+        metadata_model=AnalysisMetadata,
+        model_tags=model_tags,
         version_fields={0: None},
     )
     assert_type(repository.load("current.jsonl"), list[Settings | Note])
     rows_file = RowsFileService(repository=repository, path="current.jsonl")
     assert_type(rows_file.load(), list[Settings | Note])
-    assert_type(rows_file.load_document(metadata_model=AnalysisMetadata), RowsDocument[AnalysisMetadata, Settings | Note])
-    assert_type(repository.load_document('current.jsonl', metadata_model=AnalysisMetadata), RowsDocument[AnalysisMetadata, Settings | Note])
+    assert_type(
+        rows_file.load_document(metadata_model=AnalysisMetadata),
+        RowsDocument[AnalysisMetadata, Settings | Note],
+    )
+    assert_type(
+        repository.load_document('current.jsonl', metadata_model=AnalysisMetadata),
+        RowsDocument[AnalysisMetadata, Settings | Note],
+    )
     assert_type(repository.for_version(0).load_document("old.txt"), RowsDocument[AnalysisMetadata, Settings | Note])
-    repository.save_document('current.jsonl', RowsDocument(metadata=AnalysisMetadata(version=1), rows=[Settings(threshold=1), Note(message='checked')]))
+    repository.save_document(
+        'current.jsonl',
+        RowsDocument(metadata=AnalysisMetadata(version=1), rows=[Settings(threshold=1), Note(message='checked')]),
+    )
 
 
 def verify_codec_types(directory: Path):
@@ -104,7 +114,8 @@ def verify_codec_types(directory: Path):
     """
     converter = VersionConverter(current_version=1, upcasts={}, downcasts={})
     objects = VersionedObjectRepository(
-        repository=ObjectRepository(model=dict, base_directory=directory), converter=converter,
+        repository=ObjectRepository(model=dict, base_directory=directory),
+        converter=converter,
         codec=ObjectModelCodec(model=Settings, version_field="version", current_version=1),
         version_fields={0: "config"},
     )
@@ -112,35 +123,50 @@ def verify_codec_types(directory: Path):
     assert_type(objects.for_version(0).load("old.json"), Settings)
     tags: dict[type[Settings | Note], str] = {Settings: "settings", Note: "note"}
     rows = VersionedRowsRepository(
-        repository=RowsRepository(model=dict, base_directory=directory), converter=converter,
+        repository=RowsRepository(model=dict, base_directory=directory),
+        converter=converter,
         codec=RowsModelCodec(
-            metadata_model=AnalysisMetadata, model_tags=tags,
-            tag_field="type", version_field="version", current_version=1,
+            metadata_model=AnalysisMetadata,
+            model_tags=tags,
+            tag_field="type",
+            version_field="version",
+            current_version=1,
         ),
         version_fields={0: "config"},
     )
     assert_type(rows.load("rows.jsonl"), list[Settings | Note])
     assert_type(rows.load_document("rows.jsonl"), RowsDocument[AnalysisMetadata, Settings | Note])
-    assert_type(rows.load_document('rows.jsonl', metadata_model=AnalysisMetadata), RowsDocument[AnalysisMetadata, Settings | Note])
+    assert_type(
+        rows.load_document('rows.jsonl', metadata_model=AnalysisMetadata),
+        RowsDocument[AnalysisMetadata, Settings | Note],
+    )
 
 
 def verify_number_count_types(directory: Path):
     """ 実行例の混在モデルも、利用側でcastをせずに扱える。
     """
     repository = create_number_count_repository(directory)
-    assert_type(repository.load_document('current.jsonl', metadata_model=TableMetadata), RowsDocument[TableMetadata, NumberModel | CountModel])
+    assert_type(
+        repository.load_document('current.jsonl', metadata_model=TableMetadata),
+        RowsDocument[TableMetadata, NumberModel | CountModel],
+    )
     legacy = repository.for_version(0)
-    assert_type(legacy.load_document('export.csv', metadata_model=TableMetadata), RowsDocument[TableMetadata, NumberModel | CountModel])
+    assert_type(
+        legacy.load_document('export.csv', metadata_model=TableMetadata),
+        RowsDocument[TableMetadata, NumberModel | CountModel],
+    )
 
 
 def verify_waveform_types(directory: Path):
     """ 波形のMetaも、利用側でcastをせずに現在のモデルとして受け取る。
     """
     raw = BinaryRepository[dict[str, Any]](
-        base_directory=directory, serializers_by_extension={".h5": Hdf5WaveformSerializer()},
+        base_directory=directory,
+        serializers_by_extension={".h5": Hdf5WaveformSerializer()},
     )
     repository = VersionedWaveformRepository(
-        repository=raw, converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
+        repository=raw,
+        converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
         codec=WaveformModelCodec(metadata_model=AnalysisMetadata, version_field="version", current_version=1),
     )
     assert_type(repository.load("data.h5"), WaveformDocument[AnalysisMetadata])

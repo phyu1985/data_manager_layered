@@ -13,7 +13,10 @@ if TYPE_CHECKING:
 
 
 def to_frame(
-    rows: Sequence[SerializableValue], *, columns: Sequence[str], dtypes: Mapping[str, Any] | None = None,
+    rows: Sequence[SerializableValue],
+    *,
+    columns: Sequence[str],
+    dtypes: Mapping[str, Any] | None = None,
 ) -> "pd.DataFrame":
     """ 変換する列を明示する。入れ子の展開や列の暗黙の除外は行わない。
     """
@@ -31,11 +34,16 @@ def to_frame(
     if any(set(row) - set(columns) for row in records):
         raise ValueError("指定したDataFrame列に含まれない項目があります")
 
+    # 列の対応を確かめた値だけをDataFrameへ渡し、明示されたdtypeは最後にまとめて適用する。
     frame = pd.DataFrame.from_records(records, columns=list(columns))
     return frame.astype(dict(dtypes)) if dtypes is not None else frame
 
 
-def from_frame(frame: "pd.DataFrame", *, model: type[ModelValue]) -> list[ModelValue]:
+def from_frame(
+    frame: "pd.DataFrame",
+    *,
+    model: type[ModelValue],
+) -> list[ModelValue]:
     """ 欠損をNoneへ揃えた後、各行をモデルで検証する。フレーム自体は変更しない。
     """
     if not frame.columns.is_unique or any(not isinstance(column, str) for column in list[object](frame.columns)):
@@ -51,7 +59,10 @@ class _RowsReader(Protocol[ModelValue]):
     """ モデルまたは辞書の一覧を読む最小契約。
     """
 
-    def load(self, path: str | Path, /) -> list[ModelValue]:
+    def load(self,
+        path: str | Path,
+        /,
+    ) -> list[ModelValue]:
         ...
 
 
@@ -61,15 +72,19 @@ class FrameReader(Generic[ModelValue]):
     メタを捨てて誤保存しないよう、保存操作は提供しない。
     """
 
-    def __init__(
-        self, *, repository: _RowsReader[ModelValue], columns: Sequence[str],
+    def __init__(self,
+        *,
+        repository: _RowsReader[ModelValue],
+        columns: Sequence[str],
         dtypes: Mapping[str, Any] | None = None,
     ):
         self._repository = repository
         self._columns = tuple(columns)
         self._dtypes = dict(dtypes) if dtypes is not None else None
 
-    def load(self, path: str | Path) -> "pd.DataFrame":
+    def load(self,
+        path: str | Path,
+    ) -> "pd.DataFrame":
         """ 版変換を含む読取を委譲し、宣言した列構成の表へ変換する。
         """
         rows = self._repository.load(path)

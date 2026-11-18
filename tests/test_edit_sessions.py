@@ -16,12 +16,19 @@ from UseCase.analysis import AnalysisWorkspace
 
 
 def create_presets() -> AnalysisPresets:
-    return AnalysisPresets(threshold=10, gain=1, measurements=[
-        Measurement(measurement_id="a", value=20),
-    ])
+    return AnalysisPresets(
+        threshold=10,
+        gain=1,
+        measurements=[
+            Measurement(measurement_id="a", value=20),
+        ],
+    )
 
 
-def test_initial_failure_removes_only_new_data_and_can_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_initial_failure_removes_only_new_data_and_can_retry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
     directory = tmp_path / "analysis"
     directory.mkdir()
     unrelated_file = directory / "keep.txt"
@@ -29,7 +36,12 @@ def test_initial_failure_removes_only_new_data_and_can_retry(tmp_path: Path, mon
     application = AnalysisWorkspace(directory)
     original_save = AnalysisFiles.save_measurements
 
-    def fail_after_write(files: AnalysisFiles, presets: AnalysisPresets, *, overwrite: bool = False):
+    def fail_after_write(
+        files: AnalysisFiles,
+        presets: AnalysisPresets,
+        *,
+        overwrite: bool = False,
+    ):
         original_save(files, presets, overwrite=overwrite)
         raise OSError("measurement save failed")
 
@@ -48,7 +60,10 @@ def test_initial_failure_removes_only_new_data_and_can_retry(tmp_path: Path, mon
 
 
 @pytest.mark.parametrize("existing_name", ["settings.yaml", "measurements.jsonl"])
-def test_initial_save_refuses_existing_target_before_writing(tmp_path: Path, existing_name: str):
+def test_initial_save_refuses_existing_target_before_writing(
+    tmp_path: Path,
+    existing_name: str,
+):
     existing = tmp_path / existing_name
     existing.write_bytes(b"original")
     with pytest.raises(FileExistsError):
@@ -59,14 +74,23 @@ def test_initial_save_refuses_existing_target_before_writing(tmp_path: Path, exi
 
 
 def test_cleanup_failure_preserves_original_error_and_identifies_remaining_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     original_unlink = Path.unlink
 
-    def fail_measurements(files: AnalysisFiles, presets: AnalysisPresets, *, overwrite: bool = False):
+    def fail_measurements(
+        files: AnalysisFiles,
+        presets: AnalysisPresets,
+        *,
+        overwrite: bool = False,
+    ):
         raise OSError("save failed")
 
-    def fail_settings_delete(path: Path, missing_ok: bool = False):
+    def fail_settings_delete(
+        path: Path,
+        missing_ok: bool = False,
+    ):
         if path == tmp_path / "settings.yaml":
             raise PermissionError("cleanup failed")
         original_unlink(path, missing_ok=missing_ok)
@@ -84,9 +108,15 @@ def test_cleanup_failure_preserves_original_error_and_identifies_remaining_file(
 
 
 def test_initial_keyboard_interrupt_cleans_new_files_and_releases_lock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    def interrupt(files: AnalysisFiles, presets: AnalysisPresets, *, overwrite: bool = False):
+    def interrupt(
+        files: AnalysisFiles,
+        presets: AnalysisPresets,
+        *,
+        overwrite: bool = False,
+    ):
         raise KeyboardInterrupt()
 
     monkeypatch.setattr(AnalysisFiles, "save_measurements", interrupt)
@@ -208,8 +238,12 @@ except portalocker.exceptions.LockException:
     def run_child() -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, "-c", child_script, str(tmp_path)],
-            env=child_environment, cwd=Path(__file__).resolve().parents[1],
-            capture_output=True, text=True, timeout=15, check=True,
+            env=child_environment,
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
         )
 
     with lock_directory(tmp_path):

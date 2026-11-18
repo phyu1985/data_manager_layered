@@ -21,7 +21,10 @@ class SampleCommentCsvSerializer:
     読取専用。実際の独自形式を実装するときは、この文法部分を書き換える。
     """
 
-    def __init__(self, *, required_metadata: tuple[str, ...] = ()):
+    def __init__(self,
+        *,
+        required_metadata: tuple[str, ...] = (),
+    ):
         self._required_metadata = required_metadata
         self._table = CsvSerializer(options=CsvOptions(delimiter=" ", column_prefix="# "))
 
@@ -29,7 +32,9 @@ class SampleCommentCsvSerializer:
     def encoding(self) -> str:
         return self._table.encoding
 
-    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
+    def validate_model_configuration(self,
+        model_binding: ModelBinding[ModelValue],
+    ):
         """ 本文の対応モデルは委譲先のCSVと同じ条件に揃える。
         """
         self._table.validate_model_configuration(model_binding)
@@ -38,6 +43,7 @@ class SampleCommentCsvSerializer:
     def _read_metadata(comment: str) -> dict[str, str]:
         """ この形式が持つ二種類のメタ行を読む。それ以外は説明コメントとして扱う。
         """
+        # 値だけを含む固有のコメント文法はここで解釈し、汎用CSVの設定へ持ち込まない。
         if comment.startswith("Made by "):
             match = re.fullmatch(r"Made by (?P<user>.+?) at (?P<updated_at>\d{4}/\d{2}/\d{2})", comment)
             if match is None:
@@ -54,8 +60,9 @@ class SampleCommentCsvSerializer:
             raise SerializationError("version・saved_atはkey: valueの形式が必要です")
         return {}
 
-    def loads_document(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def loads_document(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         """ 列名までメタを集め、列名以降の文字列をそのままCSVへ渡す。
         """
@@ -89,18 +96,27 @@ class SampleCommentCsvSerializer:
         rows = self._table.loads(serialized_text[start:], model_binding)
         return RowsDocument(metadata=metadata, rows=rows)
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> list[ModelValue]:
         """ Repositoryの通常読み込みにも同じ文書の本文を返す。
         """
         return self.loads_document(serialized_text, model_binding).rows
 
-    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def dumps(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> str:
         """ 元形式の書式を推測して保存しない。出力先に合うSerializerを別に選ぶ。
         """
         raise ConfigurationError("SampleCommentCsvSerializerは読取専用です。出力用Serializerを別に構成してください")
 
-    def dumps_document(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
+    def dumps_document(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+        *,
+        metadata: dict[str, Any],
     ) -> str:
         """ メタ付き保存も、通常保存と同じ読取専用の扱いに揃える。
         """

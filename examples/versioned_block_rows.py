@@ -41,7 +41,8 @@ def upcast_reading(document: dict[str, Any]) -> dict[str, Any]:
     """ メタと本文を一緒に現在版へ変える。
     """
     return {
-        **document, "metadata": {"instrument": document["metadata"]["device"]},
+        **document,
+        "metadata": {"instrument": document["metadata"]["device"]},
         "rows": [{"time": row["time"], "value": row["reading"]} for row in document["rows"]],
     }
 
@@ -50,7 +51,8 @@ def downcast_reading(document: dict[str, Any]) -> dict[str, Any]:
     """ 旧版の保存項目だけを返す。版キーは対応表から共通処理が記録する。
     """
     return {
-        **document, "metadata": {"device": document["metadata"]["instrument"]},
+        **document,
+        "metadata": {"device": document["metadata"]["instrument"]},
         "rows": [{"time": row["time"], "reading": row["value"]} for row in document["rows"]],
     }
 
@@ -58,18 +60,22 @@ def downcast_reading(document: dict[str, Any]) -> dict[str, Any]:
 def sample_single_model(directory: Path):
     """ ver/deviceの旧ブロックを読み、JSONLと旧ブロックへ出し分ける。
     """
-    block = BlockRowsSerializer(options=BlockRowsOptions(
-        rows=(BlockRow.root("time"), BlockRow.root("reading")),
-        metadata=CsvHeaderOptions(fields=(CsvHeaderField.separated("ver"), CsvHeaderField.separated("device"))),
-    ))
+    block = BlockRowsSerializer(
+        options=BlockRowsOptions(
+            rows=(BlockRow.root("time"), BlockRow.root("reading")),
+            metadata=CsvHeaderOptions(fields=(CsvHeaderField.separated("ver"), CsvHeaderField.separated("device"))),
+        ),
+    )
     raw = RowsRepository(
-        model=dict, base_directory=directory,
+        model=dict,
+        base_directory=directory,
         serializers_by_extension={".blocks": block, ".jsonl": JsonlSerializer()},
     )
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_reading}, downcasts={1: downcast_reading}),
-        metadata_model=CaptureMetadata, model_tags={Reading: "reading"},
+        metadata_model=CaptureMetadata,
+        model_tags={Reading: "reading"},
         version_fields={0: "ver"},
     )
     source = directory / "source.blocks"
@@ -93,15 +99,18 @@ def sample_single_model(directory: Path):
 def sample_unversioned_block(directory: Path):
     """ 版項目のないV0へ出力しても、不要なversionキーを追加しない。
     """
-    block = BlockRowsSerializer(options=BlockRowsOptions(
-        rows=(BlockRow.root("time"), BlockRow.root("reading")),
-        metadata=CsvHeaderOptions(fields=(CsvHeaderField.separated("device"),)),
-    ))
+    block = BlockRowsSerializer(
+        options=BlockRowsOptions(
+            rows=(BlockRow.root("time"), BlockRow.root("reading")),
+            metadata=CsvHeaderOptions(fields=(CsvHeaderField.separated("device"),)),
+        ),
+    )
     raw = RowsRepository(model=dict, base_directory=directory, serializers_by_extension={".blocks": block})
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_reading}, downcasts={1: downcast_reading}),
-        metadata_model=CaptureMetadata, model_tags={Reading: "reading"},
+        metadata_model=CaptureMetadata,
+        model_tags={Reading: "reading"},
         version_fields={0: None},
     )
     document = RowsDocument(CaptureMetadata(version=1, instrument="A001"), [Reading(time=0, value=1.2)])
@@ -141,27 +150,35 @@ def downcast_mixed(document: dict[str, Any]) -> dict[str, Any]:
 def sample_mixed_models(directory: Path):
     """ 一つの登録表からJSONLのmodelsと各行のtype・復元先を決める。
     """
-    block = BlockRowsSerializer(options=BlockRowsOptions(
-        rows=(BlockRow.root("kind", "time"), BlockRow.root("reading", "message")),
-        metadata=CsvHeaderOptions(fields=(CsvHeaderField.separated("ver"), CsvHeaderField.separated("device"))),
-    ))
+    block = BlockRowsSerializer(
+        options=BlockRowsOptions(
+            rows=(BlockRow.root("kind", "time"), BlockRow.root("reading", "message")),
+            metadata=CsvHeaderOptions(fields=(CsvHeaderField.separated("ver"), CsvHeaderField.separated("device"))),
+        ),
+    )
     raw = RowsRepository(
-        model=dict, base_directory=directory,
+        model=dict,
+        base_directory=directory,
         serializers_by_extension={".blocks": block, ".jsonl": JsonlSerializer()},
     )
     model_tags: dict[type[Reading | Note], str] = {Reading: "reading", Note: "note"}
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_mixed}, downcasts={1: downcast_mixed}),
-        metadata_model=CaptureMetadata, model_tags=model_tags, version_fields={0: "ver"},
+        metadata_model=CaptureMetadata,
+        model_tags=model_tags,
+        version_fields={0: "ver"},
     )
-    raw.save_document("mixed_source.blocks", RowsDocument(
-        metadata={"ver": 0, "device": "A001"},
-        rows=[
-            {"kind": "reading", "time": 0, "reading": 1.2, "message": None},
-            {"kind": "note", "time": 1, "reading": None, "message": "checked"},
-        ],
-    ))
+    raw.save_document(
+        "mixed_source.blocks",
+        RowsDocument(
+            metadata={"ver": 0, "device": "A001"},
+            rows=[
+                {"kind": "reading", "time": 0, "reading": 1.2, "message": None},
+                {"kind": "note", "time": 1, "reading": None, "message": "checked"},
+            ],
+        ),
+    )
     document = repository.load_document("mixed_source.blocks")
     assert document.rows == [Reading(time=0, value=1.2), Note(time=1, text="checked")]
     repository.save_document("mixed_current.jsonl", document)

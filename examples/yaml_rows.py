@@ -59,7 +59,8 @@ def upcast_v2_to_v3(document: dict[str, Any]) -> dict[str, Any]:
     """
     assert document["version"] == 2
     return {
-        **document, "metadata": {"title": document["metadata"]["caption"]},
+        **document,
+        "metadata": {"title": document["metadata"]["caption"]},
         "rows": [{"name": row["name"], "value": row["reading"]} for row in document["rows"]],
     }
 
@@ -69,7 +70,8 @@ def downcast_v3_to_v2(document: dict[str, Any]) -> dict[str, Any]:
     """
     assert document["version"] == 3
     return {
-        **document, "metadata": {"caption": document["metadata"]["title"]},
+        **document,
+        "metadata": {"caption": document["metadata"]["title"]},
         "rows": [{"name": row["name"], "reading": row["value"]} for row in document["rows"]],
     }
 
@@ -78,16 +80,23 @@ def sample_versioned_rows(directory: Path):
     """ 実在するV2/V3の経路だけを登録し、V0/V1の仮castを作らない。
     """
     raw = RowsRepository(model=dict, base_directory=directory)
-    raw.save_document("v2.yaml", RowsDocument(
-        metadata={"version": 2, "caption": "Sample"}, rows=[{"name": "A", "reading": 1}],
-    ))
+    raw.save_document(
+        "v2.yaml",
+        RowsDocument(
+            metadata={"version": 2, "caption": "Sample"},
+            rows=[{"name": "A", "reading": 1}],
+        ),
+    )
     original = (directory / "v2.yaml").read_bytes()
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(
-            current_version=3, upcasts={2: upcast_v2_to_v3}, downcasts={3: downcast_v3_to_v2},
+            current_version=3,
+            upcasts={2: upcast_v2_to_v3},
+            downcasts={3: downcast_v3_to_v2},
         ),
-        metadata_model=ReportMetadata, model_tags={Reading: "reading"},
+        metadata_model=ReportMetadata,
+        model_tags={Reading: "reading"},
     )
     document = repository.load_document("v2.yaml")
     assert document == RowsDocument(ReportMetadata(version=3, title="Sample"), [Reading(name="A", value=1)])

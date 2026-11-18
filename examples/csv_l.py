@@ -20,7 +20,8 @@ class Record(BaseModel):
 def main():
     serializer = CsvSerializer(read_options=CsvOptions(skipinitialspace=True))
     repository = RowsRepository(
-        model=Record, base_directory=Path(__file__).resolve().parent / "csv_data",
+        model=Record,
+        base_directory=Path(__file__).resolve().parent / "csv_data",
         serializers_by_extension={".csv": serializer},
     )
     rows = repository.load("l.csv")

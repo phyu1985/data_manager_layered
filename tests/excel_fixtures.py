@@ -22,50 +22,76 @@ class Record(ReportRecord[Item]):
 
 def sample_records() -> list[Record]:
     return [
-        Record(record_id="R001", equipment="設備A", department="製造課", items=[
-            Item(title="中間測定", kind="B", order=2, temperature=21, pressure=11, voltage=110),
-            Item(title="初期測定", kind="A", order=1, temperature=20, pressure=10, voltage=90),
-        ]),
-        Record(record_id="R002", equipment="設備B", department="製造課", items=[
-            Item(title="初期測定", kind="B", order=1, temperature=8, pressure=12, voltage=150),
-        ]),
-        Record(record_id="R003", equipment="設備C", department="製造課", items=[
-            Item(title="最終測定", kind="A", order=3, temperature=30, pressure=13, voltage=110),
-            Item(title="初期測定", kind="B", order=1, temperature=6, pressure=14, voltage=105),
-            Item(title="中間測定", kind="A", order=2, temperature=25, pressure=15, voltage=80),
-        ]),
+        Record(
+            record_id="R001",
+            equipment="設備A",
+            department="製造課",
+            items=[
+                Item(title="中間測定", kind="B", order=2, temperature=21, pressure=11, voltage=110),
+                Item(title="初期測定", kind="A", order=1, temperature=20, pressure=10, voltage=90),
+            ],
+        ),
+        Record(
+            record_id="R002",
+            equipment="設備B",
+            department="製造課",
+            items=[
+                Item(title="初期測定", kind="B", order=1, temperature=8, pressure=12, voltage=150),
+            ],
+        ),
+        Record(
+            record_id="R003",
+            equipment="設備C",
+            department="製造課",
+            items=[
+                Item(title="最終測定", kind="A", order=3, temperature=30, pressure=13, voltage=110),
+                Item(title="初期測定", kind="B", order=1, temperature=6, pressure=14, voltage=105),
+                Item(title="中間測定", kind="A", order=2, temperature=25, pressure=15, voltage=80),
+            ],
+        ),
         Record(record_id="R004", equipment="設備D", department="製造課", items=[]),
     ]
 
 
 def example_spec() -> ReportSpec:
     return ReportSpec(
-        sort_field=None, descending=False,  # タイトルで位置を決めるので並べ替え不要
+        sort_field=None,
+        descending=False, # タイトルで位置を決めるので並べ替え不要
         sheets=[
             SheetSpec(
-                name="温度一覧", logic="AND",
-                conditions=[Comparison(field="kind", op="==", value="A"),
-                            Comparison(field="temperature", op=">=", value=10),
-                            Comparison(source="record", field="department", op="==", value="製造課")],
+                name="温度一覧",
+                logic="AND",
+                conditions=[
+                    Comparison(field="kind", op="==", value="A"),
+                    Comparison(field="temperature", op=">=", value=10),
+                    Comparison(source="record", field="department", op="==", value="製造課"),
+                ],
                 headers=[Column(field="department", label="担当部署")],
-                record_columns=[Column(field="record_id", label="管理番号"),
-                                Column(field="equipment", label="設備名")],
-                item_columns=[Column(field="temperature", label="温度"),
-                              Column(field="pressure", label="圧力")],
+                record_columns=[
+                    Column(field="record_id", label="管理番号"),
+                    Column(field="equipment", label="設備名"),
+                ],
+                item_columns=[
+                    Column(field="temperature", label="温度"),
+                    Column(field="pressure", label="圧力"),
+                ],
                 item_titles=["初期測定", "中間測定", "最終測定"],
                 item_keys=["初期測定", "中間測定", "最終測定"],
                 item_title_field="title",
             ),
             SheetSpec(
-                name="電圧一覧", logic="OR",
-                conditions=[Comparison(field="kind", op="==", value="B"),
-                            Comparison(field="voltage", op=">=", value=100),
-                            Comparison(source="record", field="equipment", op="==", value="設備D")],
+                name="電圧一覧",
+                logic="OR",
+                conditions=[
+                    Comparison(field="kind", op="==", value="B"),
+                    Comparison(field="voltage", op=">=", value=100),
+                    Comparison(source="record", field="equipment", op="==", value="設備D"),
+                ],
                 headers=[Column(field="department", label="担当部署")],
                 record_columns=[Column(field="record_id", label="管理番号")],
                 item_columns=[Column(field="voltage", label="電圧")],
                 item_titles=["初回", "最終回"],
-                item_keys=["初期測定", "最終測定"],  # 中間測定は電圧一覧に出さない
+                item_keys=["初期測定", "最終測定"], # 中間測定は電圧一覧に出さない
                 item_title_field="title",
             ),
         ],
@@ -119,7 +145,11 @@ def make_template(path: Path):
     cfg.column_dimensions["J"].width = 22
     cfg.freeze_panes = "A5"
 
-    def setup(name: str, rec_fields: list[str], item_fields: list[tuple[str, str]]):
+    def setup(
+        name: str,
+        rec_fields: list[str],
+        item_fields: list[tuple[str, str]],
+    ):
         ws = wb.create_sheet(name)
         item_start = len(rec_fields) + 1
         item_end = item_start + len(item_fields) - 1
@@ -134,8 +164,12 @@ def make_template(path: Path):
             ws.cell(7, c, f"{{{{record:{field}}}}}")
         ws.cell(5, item_start, "{{item_title}}")
         if item_end > item_start:
-            ws.merge_cells(start_row=5, start_column=item_start,
-                           end_row=5, end_column=item_end)
+            ws.merge_cells(
+                start_row=5,
+                start_column=item_start,
+                end_row=5,
+                end_column=item_end,
+            )
         for c, (field, label) in enumerate(item_fields, item_start):
             ws.cell(6, c, label)
             ws.cell(7, c, f"{{{{item:{field}}}}}")
@@ -156,7 +190,10 @@ def make_template(path: Path):
         ws.sheet_view.showGridLines = False
         return ws
 
-    setup("温度一覧", ["record_id", "equipment"],
-          [("temperature", "温度"), ("pressure", "圧力")])
+    setup(
+        "温度一覧",
+        ["record_id", "equipment"],
+        [("temperature", "温度"), ("pressure", "圧力")],
+    )
     setup("電圧一覧", ["record_id"], [("voltage", "電圧")])
     wb.save(path)

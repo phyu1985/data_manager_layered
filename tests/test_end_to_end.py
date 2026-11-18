@@ -21,7 +21,10 @@ def create_raw(path: Path):
 
 
 @pytest.mark.parametrize("report_format", ["csv", "jsonl"])
-def test_complete_flow_keeps_three_data_files_and_saves_latest_result(tmp_path: Path, report_format: str):
+def test_complete_flow_keeps_three_data_files_and_saves_latest_result(
+    tmp_path: Path,
+    report_format: str,
+):
     raw_path = tmp_path / "raw.csv"
     create_raw(raw_path)
     original = raw_path.read_bytes()
@@ -31,7 +34,10 @@ def test_complete_flow_keeps_three_data_files_and_saves_latest_result(tmp_path: 
     guard.write_text("startup orphan", encoding="utf-8")
     cleanup_reports = []
 
-    def remember_cleanup(phase, report):
+    def remember_cleanup(
+        phase,
+        report,
+    ):
         cleanup_reports.append((phase, report))
 
     def leave_shutdown_guard(message):
@@ -39,8 +45,12 @@ def test_complete_flow_keeps_three_data_files_and_saves_latest_result(tmp_path: 
             guard.write_text("shutdown orphan", encoding="utf-8")
 
     result = run(
-        output, storage_root=tmp_path, raw_path=raw_path, report_format=report_format,
-        on_progress=leave_shutdown_guard, on_cleanup=remember_cleanup,
+        output,
+        storage_root=tmp_path,
+        raw_path=raw_path,
+        report_format=report_format,
+        on_progress=leave_shutdown_guard,
+        on_cleanup=remember_cleanup,
     )
     assert [phase for phase, _ in cleanup_reports] == ["startup", "shutdown"]
     assert all(report.removed == (guard,) and not report.remaining for _, report in cleanup_reports)
@@ -71,7 +81,8 @@ def test_complete_flow_keeps_three_data_files_and_saves_latest_result(tmp_path: 
         if path.is_file() and not path.name.endswith(".lock")
     }
     assert data_files == {
-        "datasets/sample01/settings.yaml", "datasets/sample01/measurements.jsonl",
+        "datasets/sample01/settings.yaml",
+        "datasets/sample01/measurements.jsonl",
         f"report.{report_format}",
     }
 
@@ -145,7 +156,10 @@ def test_external_jsonl_is_input_only_and_internal_output_gets_metadata(tmp_path
 
 
 @pytest.mark.parametrize("raw_text", ["value\n", "value\nNaN\n", "value\nnot-a-number\n"])
-def test_invalid_raw_data_does_not_create_output(tmp_path: Path, raw_text: str):
+def test_invalid_raw_data_does_not_create_output(
+    tmp_path: Path,
+    raw_text: str,
+):
     raw_path = tmp_path / "raw.csv"
     raw_path.write_text(raw_text, encoding="utf-8")
     output = tmp_path / "output"

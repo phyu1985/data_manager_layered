@@ -19,7 +19,10 @@ from UseCase.external_updates import ExternalUpdater
 from Domain.results import AnalysisResult, ExternalUpdateResult, ReviewSummary
 
 
-def verify_types(analysis: AnalysisWorkspace, updates: ExternalUpdater):
+def verify_types(
+    analysis: AnalysisWorkspace,
+    updates: ExternalUpdater,
+):
     assert_type(analysis.load(), AnalysisPresets)
 
     with analysis.edit() as presets:
@@ -35,7 +38,10 @@ def verify_types(analysis: AnalysisWorkspace, updates: ExternalUpdater):
 
 
 
-def verify_application_sessions(settings: ApplicationSettings, directory: Path):
+def verify_application_sessions(
+    settings: ApplicationSettings,
+    directory: Path,
+):
     """ AppContextへ引き継いでも、SessionとPresetsの型が混ざらないことを確認する。
     """
     login = LoginUseCase(settings)

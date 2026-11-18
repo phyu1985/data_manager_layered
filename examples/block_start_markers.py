@@ -14,9 +14,12 @@ class Record(BaseModel):
 def sample_start_markers(directory: Path):
     """ 開始記号付きの複数件と、記号なしの0件を同じ設定で読み書きする。
     """
-    serializer = BlockRowsSerializer(options=BlockRowsOptions(
-        rows=(BlockRow.root("name", "value"),), record_boundary="start",
-    ))
+    serializer = BlockRowsSerializer(
+        options=BlockRowsOptions(
+            rows=(BlockRow.root("name", "value"),),
+            record_boundary="start",
+        ),
+    )
     repository = RowsRepository(model=Record, base_directory=directory, serializers_by_extension={".txt": serializer})
     rows = [Record(name="A", value=1), Record(name="B", value=2)]
     repository.save("records.txt", rows)

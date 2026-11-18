@@ -96,7 +96,11 @@ def encode(document: RowsDocument[dict[str, Any], Measurement]) -> dict[str, Any
     return {"version": 1, "metadata": document.metadata, "rows": [row.model_dump() for row in document.rows]}
 
 
-def run(output: Path, *, include_pandas: bool = False):
+def run(
+    output: Path,
+    *,
+    include_pandas: bool = False,
+):
     """ 入力と出力の形式は別に選び、呼出側へ解析・版変換を散らさない。
     """
     output.mkdir(parents=True, exist_ok=False)
@@ -104,7 +108,8 @@ def run(output: Path, *, include_pandas: bool = False):
         Storage.initialize(output)
 
     legacy_kv = ObjectRepository(
-        model=Settings, base_directory=SAMPLES,
+        model=Settings,
+        base_directory=SAMPLES,
         serializers_by_extension={".txt": KvSerializer(options=KvOptions().with_value_header(("saved_at", "version", "saved_path"), skip=1))},
     )
     settings = legacy_kv.load("header_kv.txt")
@@ -115,16 +120,23 @@ def run(output: Path, *, include_pandas: bool = False):
 
     csv = CsvSerializer(
         options=CsvOptions(columns=("time", "reading")),
-        metadata=CsvHeaderOptions(fields=(
-            CsvHeaderField.value_only('version'), CsvHeaderField.value_only('device'),
-        )),
+        metadata=CsvHeaderOptions(
+            fields=(
+                CsvHeaderField.value_only('version'),
+                CsvHeaderField.value_only('device'),
+            ),
+        ),
     )
     raw_repository = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=SAMPLES, serializers_by_extension={".csv": csv},
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": csv},
     )
     versioned_repository = VersionedRowsRepository(
-        repository=raw_repository, converter=VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast}),
-        codec=RowsFunctionCodec(decode_current=decode, encode_current=encode), read_version=lambda metadata: int(metadata.get("version", 0)),
+        repository=raw_repository,
+        converter=VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast}),
+        codec=RowsFunctionCodec(decode_current=decode, encode_current=encode),
+        read_version=lambda metadata: int(metadata.get("version", 0)),
     )
     current = versioned_repository.load_document('values_header.csv')
     # 入力先のRepositoryを流用せず、出力先の構成へ同じ版変換・モデル変換を接続する。
@@ -140,22 +152,47 @@ def run(output: Path, *, include_pandas: bool = False):
 
     options = BlockRowsOptions(rows=(BlockRow.root("name", "value"), BlockRow.root("unit", "status")))
     block_serializer = BlockRowsSerializer(options=options)
-    records = RowsRepository(model=Record, base_directory=SAMPLES, serializers_by_extension={".txt": block_serializer}).load("multiline_records.txt")
+    records = RowsRepository(model=Record, base_directory=SAMPLES, serializers_by_extension={".txt": block_serializer}).load(
+        "multiline_records.txt",
+    )
     block_output = RowsRepository(model=Record, base_directory=output, serializers_by_extension={".txt": block_serializer})
     block_output.save("records.txt", records)
     assert block_output.load("records.txt") == records
 
-    first = RowsRepository[dict[str, Any]](model=dict, base_directory=SAMPLES,
-        serializers_by_extension={".csv": CaptureSectionSerializer("first")}).load_document("compound.csv")
-    second = RowsRepository[dict[str, Any]](model=dict, base_directory=SAMPLES,
-        serializers_by_extension={".csv": CaptureSectionSerializer("second")}).load_document("compound.csv")
-    whole_file = ObjectRepository[dict[str, Any]](model=dict, base_directory=output,
-        serializers_by_extension={".csv": CaptureCsvFileSerializer()})
-    whole_file.save("compound.csv", {"first": {"metadata": first.metadata, "rows": first.rows},
-                                     "second": {"metadata": second.metadata, "rows": second.rows}})
+    first = RowsRepository[dict[str, Any]](
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": CaptureSectionSerializer("first")},
+    ).load_document(
+        "compound.csv",
+    )
+    second = RowsRepository[dict[str, Any]](
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": CaptureSectionSerializer("second")},
+    ).load_document(
+        "compound.csv",
+    )
+    whole_file = ObjectRepository[dict[str, Any]](
+        model=dict,
+        base_directory=output,
+        serializers_by_extension={".csv": CaptureCsvFileSerializer()},
+    )
+    whole_file.save(
+        "compound.csv",
+        {
+            "first": {"metadata": first.metadata, "rows": first.rows},
+            "second": {"metadata": second.metadata, "rows": second.rows},
+        },
+    )
 
-    positional = ObjectRepository[dict[str, Any]](model=dict, base_directory=SAMPLES,
-        serializers_by_extension={".txt": PositionalCaptureSerializer()}).load("positional.txt")
+    positional = ObjectRepository[dict[str, Any]](
+        model=dict,
+        base_directory=SAMPLES,
+        serializers_by_extension={".txt": PositionalCaptureSerializer()},
+    ).load(
+        "positional.txt",
+    )
     # 位置依存の旧入力の単位変更も、Parserではなくアプリのキャストで明示する。
     positional = VersionConverter(current_version=1, upcasts={0: upcast_capture}, downcasts={}).to_current(positional)
     positional["rows"] = [Measurement.model_validate(row).model_dump() for row in positional["rows"]]

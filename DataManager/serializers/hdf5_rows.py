@@ -26,7 +26,10 @@ class Hdf5RowsSerializer:
     任意オブジェクトの暗黙の文字列化は行わない。
     """
 
-    def __init__(self, *, dump_options: Hdf5DumpOptions | None = None):
+    def __init__(self,
+        *,
+        dump_options: Hdf5DumpOptions | None = None,
+    ):
         self._options = dump_options or Hdf5DumpOptions()
 
     @property
@@ -35,15 +38,21 @@ class Hdf5RowsSerializer:
         """
         return None
 
-    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
+    def validate_model_configuration(self,
+        model_binding: ModelBinding[ModelValue],
+    ):
         """ 復元先は単一モデルかdictに限定する。本文からモデル種別を推測しない。
         """
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("HDF5の表は単一モデルまたはdict一覧を指定してください")
 
-    def _column_array(self, name: str, values: list[Any]) -> ArrayValue:
+    def _column_array(self,
+        name: str,
+        values: list[Any],
+    ) -> ArrayValue:
         """ 列全体から型を選び、数値の桁落ちや任意の文字列化を避ける。
         """
+        # Noneを型の判定から除く。欠損位置は別のmaskで保存するため、0や空文字と混同しない。
         present = [value for value in values if value is not None]
         types = {cast(type[Any], type(value)) for value in present}
         if not types:
@@ -57,19 +66,26 @@ class Hdf5RowsSerializer:
             return np.asarray(encoded, dtype=dtype)
         if types == {bool}:
             return np.asarray([False if value is None else value for value in values], dtype=np.bool_)
+
+        # 整数列は符号と範囲で保存型を選び、数値が丸められる変換は行わない。
         if types == {int}:
             low, high = min(present), max(present)
             if low < -(2**63) or high >= 2**64 or (low < 0 and high >= 2**63):
                 raise SerializationError(f"列{name}: HDF5の64bit整数へ損失なく保存できません")
             dtype = np.uint64 if high >= 2**63 else np.int64
             return np.asarray([0 if value is None else value for value in values], dtype=dtype)
+
+        # intとfloatの混在だけは数値列へまとめ、float化で整数の精度が落ちないかを確認する。
         if types <= {int, float}:
             if any(type(value) is int and int(float(value)) != value for value in present):
                 raise SerializationError(f"列{name}: intとfloatの混在で整数の桁落ちが生じます")
             return np.asarray([0.0 if value is None else value for value in values], dtype=np.float64)
         raise SerializationError(f"列{name}: int・float・bool・str・Noneの単一値で揃えてください")
 
-    def _encode_column(self, name: str, values: list[Any]) -> tuple[ArrayValue, bool]:
+    def _encode_column(self,
+        name: str,
+        values: list[Any],
+    ) -> tuple[ArrayValue, bool]:
         """ 入れ子の列だけJSONへ変換し、復元用の印を呼出側へ返す。
         """
         present = [value for value in values if value is not None]
@@ -88,14 +104,21 @@ class Hdf5RowsSerializer:
             encoded.append(text if value is not None else None)
         return self._column_array(name, encoded), True
 
-    def _write(self, file: Any, rows: list[dict[str, Any]], metadata: dict[str, Any]):
+    def _write(self,
+        file: Any,
+        rows: list[dict[str, Any]],
+        metadata: dict[str, Any],
+    ):
         """ メタ・本文・欠損位置を役割で分け、同じキーの各行を列へ並べ替える。
         """
+        # メタ・各列・欠損位置の格納先を作り、空一覧でも行数を記録する。
         file.attrs["format"] = "data_manager.rows"
         write_metadata(file, "metadata", metadata)
         data = file.create_group("rows", track_order=True)
         nulls = file.create_group("nulls", track_order=True)
         data.attrs["row_count"] = len(rows)
+
+        # 列の集合は全行で一致させる。後続行だけのキーを黙って落とすことを防ぐ。
         columns = list(rows[0]) if rows else []
         expected = set(columns)
         if any(set(row) != expected for row in rows):
@@ -113,7 +136,10 @@ class Hdf5RowsSerializer:
             if mask.any():
                 nulls.create_dataset(name, data=mask, **self._options.dataset_kwargs())
 
-    def _read(self, file: Any, row_slice: slice | None = None) -> RowsDocument[dict[str, Any], dict[str, Any]]:
+    def _read(self,
+        file: Any,
+        row_slice: slice | None = None,
+    ) -> RowsDocument[dict[str, Any], dict[str, Any]]:
         """ 列と欠損位置を照合してから、元の行の順序でdict一覧へ戻す。
         """
         h5py = get_h5py()
@@ -164,15 +190,19 @@ class Hdf5RowsSerializer:
                 row[name] = value
         return RowsDocument(metadata=metadata, rows=rows)
 
-    def _restore_rows(
-        self, document: RowsDocument[dict[str, Any], dict[str, Any]], model_binding: ModelBinding[ModelValue],
+    def _restore_rows(self,
+        document: RowsDocument[dict[str, Any], dict[str, Any]],
+        model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         """ ファイル・bytesのどちらから読んでも同じモデル検証を通す。
         """
         return RowsDocument(metadata=document.metadata, rows=[model_binding.restore_value(row) for row in document.rows])
 
-    def load_file(
-        self, path: Path, model_binding: ModelBinding[ModelValue], *, row_slice: slice | None = None,
+    def load_file(self,
+        path: Path,
+        model_binding: ModelBinding[ModelValue],
+        *,
+        row_slice: slice | None = None,
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         """ 必要な行だけをdatasetから読み、ファイル全体のbytes化を省く。
         """
@@ -186,8 +216,11 @@ class Hdf5RowsSerializer:
         except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
             raise SerializationError(f"HDF5の行一覧を読み込めません: {error}") from error
 
-    def iter_file(
-        self, path: Path, model_binding: ModelBinding[ModelValue], *, chunk_size: int,
+    def iter_file(self,
+        path: Path,
+        model_binding: ModelBinding[ModelValue],
+        *,
+        chunk_size: int,
     ) -> Generator[RowsDocument[dict[str, Any], ModelValue], None, None]:
         """ 一つの読取ファイルから行を分割取得する。呼出側が反復中のロックを保持する。
         """
@@ -206,8 +239,12 @@ class Hdf5RowsSerializer:
         except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
             raise SerializationError(f"HDF5の行一覧を分割読込できません: {error}") from error
 
-    def dump_to(
-        self, stream: BinaryIO, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
+    def dump_to(self,
+        stream: BinaryIO,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+        *,
+        metadata: dict[str, Any],
     ):
         """ Repositoryの一時ファイルへ直接書き、完成したbytesの二重保持を省く。
         """
@@ -219,8 +256,11 @@ class Hdf5RowsSerializer:
         except (OSError, TypeError, ValueError, OverflowError) as error:
             raise SerializationError(f"HDF5の行一覧を書き出せません: {error}") from error
 
-    def dumps_document(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
+    def dumps_document(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+        *,
+        metadata: dict[str, Any],
     ) -> bytes:
         """ モデルを辞書へ揃え、HDF5バイト列を生成する。
         """
@@ -228,13 +268,16 @@ class Hdf5RowsSerializer:
         self.dump_to(stream, rows, model_binding, metadata=metadata)
         return stream.getvalue()
 
-    def loads_document(
-        self, serialized_text: bytes, model_binding: ModelBinding[ModelValue],
+    def loads_document(self,
+        serialized_text: bytes,
+        model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         """ 文書を読み、本文を構成済みのモデルかdictへ復元する。
         """
         self.validate_model_configuration(model_binding)
         h5py = get_h5py()
+
+        # bytesからも直接ファイル読取と同じ格納構造・モデル検証を通し、入口による解釈の違いを作らない。
         try:
             with h5py.File(BytesIO(serialized_text), "r") as file:
                 document = self._read(file)
@@ -242,12 +285,18 @@ class Hdf5RowsSerializer:
         except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
             raise SerializationError(f"HDF5の行一覧を読み込めません: {error}") from error
 
-    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> bytes:
+    def dumps(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> bytes:
         """ 行だけを保存する場合は、空のメタを持つ文書を作る。
         """
         return self.dumps_document(rows, model_binding, metadata={})
 
-    def loads(self, serialized_text: bytes, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def loads(self,
+        serialized_text: bytes,
+        model_binding: ModelBinding[ModelValue],
+    ) -> list[ModelValue]:
         """ 行だけを取得する。メタも必要ならloads_documentを使う。
         """
         return self.loads_document(serialized_text, model_binding).rows

@@ -85,5 +85,13 @@ class Layout:
 
     @property
     def files(self) -> tuple[str, ...]:
-        return (self.signal, self.settings, self.structure, self.segments, self.calibration,
-                self.annotations, self.results, self.history)
+        return (
+            self.signal,
+            self.settings,
+            self.structure,
+            self.segments,
+            self.calibration,
+            self.annotations,
+            self.results,
+            self.history,
+        )

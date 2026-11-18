@@ -32,9 +32,12 @@ def test_object_service_reuses_fixed_path_and_template(tmp_path):
     template.write_text("# project settings\nproject_name: template\n")
     service = ObjectFileService(
         repository=ObjectRepository(
-            model=Settings, base_directory=tmp_path, template_directory=templates,
+            model=Settings,
+            base_directory=tmp_path,
+            template_directory=templates,
         ),
-        path="config/settings.yaml", template_name="settings.yaml",
+        path="config/settings.yaml",
+        template_name="settings.yaml",
     )
     assert not (tmp_path / "config").exists()
 
@@ -82,7 +85,8 @@ def test_dictionary_service_uses_the_same_typed_interface(tmp_path):
 
 def test_service_preserves_missing_file_and_validation_errors(tmp_path):
     service = ObjectFileService(
-        repository=ObjectRepository(model=Settings, base_directory=tmp_path), path="settings.json",
+        repository=ObjectRepository(model=Settings, base_directory=tmp_path),
+        path="settings.json",
     )
     with pytest.raises(FileNotFoundError):
         service.load()
@@ -98,7 +102,8 @@ def test_waveform_service_uses_injected_private_header_policy(tmp_path):
         header_reader=lambda stream: WaveformHeader(values={"channels": [0], "samples": 1}, data_offset=0),
     )
     service = WaveformFileService(
-        repository=WaveformRepository(base_directory=tmp_path, options=options), path="wave.bin",
+        repository=WaveformRepository(base_directory=tmp_path, options=options),
+        path="wave.bin",
     )
     np.testing.assert_array_equal(service.load().data, [[[1, 2]]])
     np.testing.assert_array_equal(service.peek(), [[[1, 2]]])

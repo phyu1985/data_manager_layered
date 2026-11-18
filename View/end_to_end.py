@@ -6,13 +6,16 @@ from UseCase.end_to_end import DEFAULT_RAW, ReviewSummary, run
 from View.storage import show_cleanup
 
 
-def show_summary(label: str, summary: ReviewSummary):
+def show_summary(
+    label: str,
+    summary: ReviewSummary,
+):
     """ ファイルを増やさず、二回の判定の違いを表示する。
     """
     print(
         f"{label}: しきい値={summary.threshold:g}, 超過={summary.exceeded_count}件, "
         f"平均={summary.mean_value:g}, 最大={summary.max_value:g}, "
-        f"確認順={','.join(summary.order)}"
+        f"確認順={','.join(summary.order)}",
     )
 
 
@@ -30,11 +33,21 @@ def main():
     parser.add_argument("--report-format", choices=("csv", "jsonl", "xlsx"), default="csv")
     arguments = parser.parse_args()
 
+    # 画面側で受け取った条件をUseCaseへ渡し、進捗・清掃結果の表示方法だけをここで指定する。
     result = run(
-        arguments.output_directory, storage_root=arguments.storage_root, raw_path=arguments.raw, dataset=arguments.dataset,
-        first_threshold=arguments.first_threshold, second_threshold=arguments.second_threshold,
-        gain=arguments.gain, report_format=arguments.report_format, on_progress=print, on_cleanup=show_cleanup,
+        arguments.output_directory,
+        storage_root=arguments.storage_root,
+        raw_path=arguments.raw,
+        dataset=arguments.dataset,
+        first_threshold=arguments.first_threshold,
+        second_threshold=arguments.second_threshold,
+        gain=arguments.gain,
+        report_format=arguments.report_format,
+        on_progress=print,
+        on_cleanup=show_cleanup,
     )
+
+    # 処理が終わった後の集計を表示する。ファイルの保存はUseCase側で完了している。
     show_summary("初回解析", result.first)
     show_summary("再解析", result.second)
 

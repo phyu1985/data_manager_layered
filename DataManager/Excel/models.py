@@ -30,7 +30,9 @@ class Comparison(BaseModel):
 
     @field_validator("value")
     @classmethod
-    def not_none(cls, value: Any) -> Any:
+    def not_none(cls,
+        value: Any,
+    ) -> Any:
         if value is None:
             raise ValueError("条件の比較値にはNoneを指定できません")
         return value

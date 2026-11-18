@@ -21,15 +21,23 @@ class Hdf5WaveformSerializer:
     dump_to / load_fileは巨大なHDF5全体をbytesへ複製しないための追加入口。
     """
 
-    def __init__(self, *, dump_options: Hdf5DumpOptions | None = None, version_field: str = "version"):
+    def __init__(self,
+        *,
+        dump_options: Hdf5DumpOptions | None = None,
+        version_field: str = "version",
+    ):
         if not version_field.strip() or "/" in version_field or "\x00" in version_field or version_field in (".", "..", "format", "data", "metadata", "retained_values"):
             raise ConfigurationError("version_fieldには他の保存項目と異なる単一の名前が必要です")
         self._options = dump_options or Hdf5DumpOptions()
         self._version_field = version_field
 
-    def _write(self, file: Any, value: dict[str, Any]):
+    def _write(self,
+        file: Any,
+        value: dict[str, Any],
+    ):
         """ メタを先に検証し、配列はNumPyから直接データセットへ渡す。
         """
+        # 文書の版と配列型を先に確かめ、V0バイナリ用の値を別形式として誤保存しない。
         version = value.get(self._version_field)
         array = value.get("data")
         expected = {self._version_field, "metadata", "data", "retained_values"}
@@ -42,6 +50,8 @@ class Hdf5WaveformSerializer:
         array = cast(ArrayValue, array)
         if array.dtype.kind not in "biufc":
             raise SerializationError("波形のdataには真偽値・整数・浮動小数・複素数のNumPy配列が必要です")
+
+        # メタと維持項目を分けて検証し、配列の読書きへ入る前に保存できる内容かを確定する。
         metadata = value.get("metadata")
         retained = value.get("retained_values", {})
         if not isinstance(metadata, dict) or not isinstance(retained, dict):
@@ -50,13 +60,18 @@ class Hdf5WaveformSerializer:
 
         # スカラーはチャンク圧縮できない。配列だけを自動チャンク＋可逆圧縮にする。
         compression = self._options.dataset_kwargs() if array.ndim else {}
+
+        # 小さなメタは共通のattrs表現へ、主配列はdtype・shapeを保ったdatasetへ渡す。
         file.attrs["format"] = "data_manager.waveform"
         file.attrs[self._version_field] = version
         write_metadata(file, "metadata", cast(dict[str, Any], metadata))
         file.create_dataset("retained_values", data=retained_text, dtype=get_h5py().string_dtype(encoding="utf-8"))
         file.create_dataset("data", data=array, **compression)
 
-    def dump_to(self, stream: BinaryIO, value: dict[str, Any]):
+    def dump_to(self,
+        stream: BinaryIO,
+        value: dict[str, Any],
+    ):
         """ Repositoryが用意した一時ファイルへ書く。streamの所有権は引き取らない。
         """
         h5py = get_h5py()
@@ -67,14 +82,18 @@ class Hdf5WaveformSerializer:
         except (OSError, TypeError, ValueError, OverflowError) as error:
             raise SerializationError(f"HDF5波形を書き出せません: {error}") from error
 
-    def dumps(self, value: dict[str, Any]) -> bytes:
+    def dumps(self,
+        value: dict[str, Any],
+    ) -> bytes:
         """ メモリ上でHDF5を生成する。通常のファイル保存はdump_toを使う。
         """
         stream = BytesIO()
         self.dump_to(stream, value)
         return stream.getvalue()
 
-    def _read(self, file: Any) -> dict[str, Any]:
+    def _read(self,
+        file: Any,
+    ) -> dict[str, Any]:
         """ 格納構造を確認し、ファイルを閉じても編集できる配列を返す。
         """
         h5py = get_h5py()
@@ -103,7 +122,8 @@ class Hdf5WaveformSerializer:
         if retained.shape != () or h5py.check_string_dtype(retained.dtype) is None:
             raise SerializationError("retained_valuesはJSON文字列スカラーである必要があります")
         result: dict[str, Any] = {
-            self._version_field: int(cast(Any, version)), "metadata": read_metadata(file, "metadata"),
+            self._version_field: int(cast(Any, version)),
+            "metadata": read_metadata(file, "metadata"),
             "retained_values": parse_json_object(retained.asstr()[()]),
         }
         dataset = file["data"]
@@ -116,7 +136,9 @@ class Hdf5WaveformSerializer:
         result["data"] = array
         return result
 
-    def load_file(self, path: Path) -> dict[str, Any]:
+    def load_file(self,
+        path: Path,
+    ) -> dict[str, Any]:
         """ HDF5のファイル全体をbytesへ読み直さず、必要な項目を復元する。
         """
         h5py = get_h5py()
@@ -126,7 +148,9 @@ class Hdf5WaveformSerializer:
         except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
             raise SerializationError(f"HDF5波形を読み込めません: {error}") from error
 
-    def loads(self, serialized: bytes) -> dict[str, Any]:
+    def loads(self,
+        serialized: bytes,
+    ) -> dict[str, Any]:
         """ バイト列から復元する。圧縮の設定はファイル自身から読み取る。
         """
         h5py = get_h5py()

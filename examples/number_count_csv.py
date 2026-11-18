@@ -90,26 +90,35 @@ def create_repository(directory: Path) -> VersionedRowsRepository[TableMetadata,
     """ V0の専用CSVとV1 JSONLを、同じモデル登録・版変換へ接続する。
     """
     raw = RowsRepository(
-        model=dict, base_directory=directory,
+        model=dict,
+        base_directory=directory,
         serializers_by_extension={".csv": NumberCountCsvSerializer(), ".jsonl": JsonlSerializer()},
     )
     model_tags: dict[type[TableRow], str] = {NumberModel: "number", CountModel: "count"}
     return VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(
-            current_version=CURRENT_VERSION, upcasts={0: upcast_v0_to_v1}, downcasts={1: downcast_v1_to_v0},
+            current_version=CURRENT_VERSION,
+            upcasts={0: upcast_v0_to_v1},
+            downcasts={1: downcast_v1_to_v0},
         ),
-        metadata_model=TableMetadata, model_tags=model_tags,
+        metadata_model=TableMetadata,
+        model_tags=model_tags,
     )
 
 
-def make_document(rows: list[TableRow], *, flag: int | None) -> RowsDocument[TableMetadata, TableRow]:
+def make_document(
+    rows: list[TableRow],
+    *,
+    flag: int | None,
+) -> RowsDocument[TableMetadata, TableRow]:
     """ 編集後の件数を一か所で揃え、どの形式にも同じメタで保存する。
     """
     metadata = TableMetadata(
         version=CURRENT_VERSION,
         number=sum(isinstance(row, NumberModel) for row in rows),
-        count=sum(isinstance(row, CountModel) for row in rows), flag=flag,
+        count=sum(isinstance(row, CountModel) for row in rows),
+        flag=flag,
     )
     return RowsDocument(metadata=metadata, rows=rows)
 
@@ -123,7 +132,8 @@ def sample_roundtrip(directory: Path):
     assert document.metadata == TableMetadata(version=1, number=1, count=2, flag=1)
     assert document.rows == [
         NumberModel(index=0, id=1, name="taro yamada"),
-        CountModel(index=1, order=1, value=2), CountModel(index=2, order=3, value=4),
+        CountModel(index=1, order=1, value=2),
+        CountModel(index=2, order=3, value=4),
     ]
 
     repository.save_document('current.jsonl', document)
@@ -165,7 +175,8 @@ def sample_edited_counts(directory: Path):
     repository = create_repository(directory)
     original = repository.load_document(SOURCE)
     document = make_document(
-        [*original.rows, CountModel(index=3, order=5, value=6)], flag=original.metadata.flag,
+        [*original.rows, CountModel(index=3, order=5, value=6)],
+        flag=original.metadata.flag,
     )
     assert document.metadata.count == 3
     repository.save_document("edited.jsonl", document)

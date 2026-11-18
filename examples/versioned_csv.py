@@ -70,7 +70,8 @@ def encode(document: RowsDocument[Metadata, Reading]) -> dict[str, Any]:
     """ 現在モデルを保存用の文書辞書へ戻す。
     """
     return {
-        "version": 1, "metadata": document.metadata.model_dump(),
+        "version": 1,
+        "metadata": document.metadata.model_dump(),
         "rows": [row.model_dump() for row in document.rows],
     }
 
@@ -85,32 +86,44 @@ def run(directory: Path):
     converter = VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast})
     legacy_csv = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#", strip_column_names=True),
-        metadata=CsvHeaderOptions(fields=(
-            CsvHeaderField.whitespace("version"), CsvHeaderField.separated("count"),
-        )),
+        metadata=CsvHeaderOptions(
+            fields=(
+                CsvHeaderField.whitespace("version"),
+                CsvHeaderField.separated("count"),
+            ),
+        ),
     )
     current_csv = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#"),
-        metadata=CsvHeaderOptions(fields=(
-            CsvHeaderField.whitespace("version"), CsvHeaderField.separated("group_count"),
-        )),
+        metadata=CsvHeaderOptions(
+            fields=(
+                CsvHeaderField.whitespace("version"),
+                CsvHeaderField.separated("group_count"),
+            ),
+        ),
     )
 
     legacy = VersionedRowsRepository(
         repository=RowsRepository[dict[str, Any]](
-            model=dict, base_directory=directory, serializers_by_extension={".csv": legacy_csv},
+            model=dict,
+            base_directory=directory,
+            serializers_by_extension={".csv": legacy_csv},
         ),
-        converter=converter, codec=RowsFunctionCodec(decode_current=decode, encode_current=encode),
+        converter=converter,
+        codec=RowsFunctionCodec(decode_current=decode, encode_current=encode),
         read_version=lambda metadata: int(metadata.get("version", 0)),
     )
     current = VersionedRowsRepository(
         repository=RowsRepository[dict[str, Any]](
-            model=dict, base_directory=directory,
+            model=dict,
+            base_directory=directory,
             serializers_by_extension={
-                ".csv": current_csv, ".jsonl": JsonlSerializer.for_dict(document_models=('Reading',)),
+                ".csv": current_csv,
+                ".jsonl": JsonlSerializer.for_dict(document_models=('Reading',)),
             },
         ),
-        converter=converter, codec=RowsFunctionCodec(decode_current=decode, encode_current=encode),
+        converter=converter,
+        codec=RowsFunctionCodec(decode_current=decode, encode_current=encode),
         read_version=lambda metadata: int(metadata.get("version", 0)),
     )
 

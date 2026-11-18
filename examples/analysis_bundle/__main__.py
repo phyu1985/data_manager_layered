@@ -17,9 +17,18 @@ def main():
     legacy = Layout(signal="raw.npz", settings="config.json", settings_version=0, compress_signal=False)
     current = Layout()
     presets = Presets(
-        signal=np.zeros((4096, 2), dtype=np.float32), threshold=5, gain=1, sample_rate=1000,
-        channel_names=["A", "B"], channel_positions=[0, 1], segments=[Segment(start=0, stop=512)],
-        offset=0, scale=1, annotations=[Annotation(sample=0, text="check")], results=[], history=[],
+        signal=np.zeros((4096, 2), dtype=np.float32),
+        threshold=5,
+        gain=1,
+        sample_rate=1000,
+        channel_names=["A", "B"],
+        channel_positions=[0, 1],
+        segments=[Segment(start=0, stop=512)],
+        offset=0,
+        scale=1,
+        annotations=[Annotation(sample=0, text="check")],
+        results=[],
+        history=[],
     )
     source = root / "source_A"
     with storage.edit(source) as session:

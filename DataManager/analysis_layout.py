@@ -42,10 +42,14 @@ class AnalysisLayout:
 
 
 def create_analysis_repositories(
-    directory: Path, layout: AnalysisLayout, *, commit_guard: CommitGuard | None = None,
+    directory: Path,
+    layout: AnalysisLayout,
+    *,
+    commit_guard: CommitGuard | None = None,
 ) -> tuple[VersionedObjectRepository[SettingsDocument], RowsRepository[Measurement]]:
     """ 形式・モデル・版の構成を一度だけ組み立てる。ファイルはまだ開かない。
     """
+    # 配置の違いと保存版はここで接続し、加工・解析の処理へファイル別の分岐を持ち込まない。
     settings = create_settings_repository(directory, commit_guard=commit_guard).for_version(layout.settings_version)
     measurements = RowsRepository(model=Measurement, base_directory=directory, commit_guard=commit_guard)
     return settings, measurements

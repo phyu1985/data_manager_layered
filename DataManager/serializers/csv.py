@@ -29,10 +29,12 @@ class CsvSerializer:
     metadataは可変メタか順序付きヘッダのどちらかを選び、未指定なら普通のCSVになる。
     """
 
-    def __init__(
-        self, *, options: CsvOptions | None = None,
+    def __init__(self,
+        *,
+        options: CsvOptions | None = None,
         metadata: CsvHeaderOptions | CsvKeyValueHeaderOptions | None = None,
-        read_options: CsvOptions | None = None, write_options: CsvOptions | None = None,
+        read_options: CsvOptions | None = None,
+        write_options: CsvOptions | None = None,
         encoding: str = "utf-8",
     ):
         # 設定値は生成時に確定済み。ここでは読書きの担当だけを接続する。
@@ -46,14 +48,20 @@ class CsvSerializer:
     def encoding(self) -> str:
         return self._encoding
 
-    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
+    def validate_model_configuration(self,
+        model_binding: ModelBinding[ModelValue],
+    ):
         """ 型判別を持たないCSVへ混在モデルを渡していないか確認する。
         """
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("CSVは単一モデルまたはdict一覧に対応します")
 
     @staticmethod
-    def _validate_columns(columns: Sequence[str], *, field_separator: str):
+    def _validate_columns(
+        columns: Sequence[str],
+        *,
+        field_separator: str,
+    ):
         """ 読込・保存で同じ列名規則を使い、階層の衝突も値の変換前に検出する。
         """
         if not columns or any(not column.strip() for column in columns) or len(set(columns)) != len(columns):
@@ -62,8 +70,10 @@ class CsvSerializer:
         # 値を入れる前に、親の列aと子の列a.bが共存していないか確認する。
         unflatten_fields(dict.fromkeys(columns), separator=field_separator)
 
-    def _columns_for_empty_models(
-        self, model_class: type[Any], prefix: str = "", *,
+    def _columns_for_empty_models(self,
+        model_class: type[Any],
+        prefix: str = "",
+        *,
         ancestor_models: frozenset[type[Any]] = frozenset(),
     ) -> list[str]:
         """ 空一覧でも決められる固定モデルの列だけを取り出す。
@@ -91,17 +101,23 @@ class CsvSerializer:
                     annotation = possible_types[0]
 
             if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-                columns.extend(self._columns_for_empty_models(
-                    annotation, field_path + self._write_options.field_separator,
-                    ancestor_models=ancestor_models,
-                ))
+                columns.extend(
+                    self._columns_for_empty_models(
+                        annotation,
+                        field_path + self._write_options.field_separator,
+                        ancestor_models=ancestor_models,
+                    ),
+                )
             elif annotation in (dict, list) or get_args(annotation):
                 raise ConfigurationError("可変の階層を持つ空CSVにはcolumnsを指定してください")
             else:
                 columns.append(field_path)
         return columns
 
-    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def dumps(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> str:
         """ 通常のCSVを生成する。メタ付きCSVはsave_documentで明示して保存する。
         """
         if self._metadata is not None:
@@ -109,7 +125,10 @@ class CsvSerializer:
 
         return self._dump_rows(rows, model_binding)
 
-    def _dump_rows(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def _dump_rows(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> str:
         """ 子dictを列へ展開し、セル値と全行の列集合を確認してCSVを生成する。
         """
         self.validate_model_configuration(model_binding)
@@ -125,7 +144,7 @@ class CsvSerializer:
                 if item is not None and not isinstance(item, (str, int, float, bool, date, datetime, Decimal, UUID)):
                     raise SerializationError(
                         f"CSVの{row_number}件目、{field_path}: {type(item).__name__}はセルへ保存できません。"
-                        "配列・空のdict・任意オブジェクトは、出力用の列・行へ明示的に変換してください。"
+                        "配列・空のdict・任意オブジェクトは、出力用の列・行へ明示的に変換してください。",
                     )
             flattened_rows.append(flattened_fields)
 
@@ -148,7 +167,10 @@ class CsvSerializer:
             row.get(column) is None or row.get(column) == "" for row in flattened_rows for column in columns
         )
         writer = csv.DictWriter(
-            output, fieldnames=columns, lineterminator="\n", delimiter=self._write_options.delimiter,
+            output,
+            fieldnames=columns,
+            lineterminator="\n",
+            delimiter=self._write_options.delimiter,
             quoting=csv.QUOTE_ALL if quote_empty else csv.QUOTE_MINIMAL,
         )
         if self._write_options.header:
@@ -157,13 +179,19 @@ class CsvSerializer:
         writer.writerows(flattened_rows)
         return output.getvalue()
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> list[ModelValue]:
         """ 行だけを返す。メタも利用する場合はloads_documentを使う。
         """
         return self.loads_document(serialized_text, model_binding).rows
 
-    def dumps_document(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
+    def dumps_document(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+        *,
+        metadata: dict[str, Any],
     ) -> str:
         """ メタと本文を別々に生成して連結する。どちらの失敗でも保存前に止まる。
         """
@@ -175,8 +203,9 @@ class CsvSerializer:
         header = dump_header_text(metadata, self._metadata, self._write_options.delimiter)
         return header + self._dump_rows(rows, model_binding)
 
-    def loads_document(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def loads_document(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         """ ヘッダの境界を決めてから表を読む。版変換や業務値の補完は扱わない。
         """
@@ -188,7 +217,9 @@ class CsvSerializer:
         # ヘッダを除いた本文だけを表として解釈し、同じ読取結果のメタと組にして返す。
         return RowsDocument(metadata=metadata, rows=self._load_rows(body, model_binding))
 
-    def _match_header_line(self, line: str) -> str | None:
+    def _match_header_line(self,
+        line: str,
+    ) -> str | None:
         """ 列名部分を前方照合し、付記を除いたCSVの列名宣言を返す。
         """
         options = self._read_options
@@ -221,7 +252,9 @@ class CsvSerializer:
                 pattern.append(literal)
         return expected if re.match("".join(pattern), actual) is not None else None
 
-    def _skip_leading_comments(self, serialized_text: str) -> str:
+    def _skip_leading_comments(self,
+        serialized_text: str,
+    ) -> str:
         """ 先頭の説明だけを飛ばす。列名行か最初の非コメント行で止める。
         """
         options = self._read_options
@@ -238,7 +271,10 @@ class CsvSerializer:
                 continue
             return line + stream.read()
 
-    def _load_rows(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def _load_rows(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> list[ModelValue]:
         """ 列を階層へ戻し、各行を指定モデルまたはdictへ復元する。
         """
         self.validate_model_configuration(model_binding)
@@ -265,8 +301,10 @@ class CsvSerializer:
 
         serialized_text = first + stream.read()
         reader = csv.reader(
-            StringIO(serialized_text, newline=""), delimiter=delimiter,
-            skipinitialspace=options.skipinitialspace or delimiter == " ", strict=True,
+            StringIO(serialized_text, newline=""),
+            delimiter=delimiter,
+            skipinitialspace=options.skipinitialspace or delimiter == " ",
+            strict=True,
         )
         try:
             # 列名行の有無と置換設定から、各セルの復元先を一度だけ決める。

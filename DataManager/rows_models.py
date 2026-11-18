@@ -20,11 +20,16 @@ class RowsModelCodec(Generic[MetadataValue, RowModel]):
     """ 現在モデルの登録表で行を復元する。ファイル操作と版変換は担当しない。
     """
 
-    def __init__(
-        self, *, metadata_model: type[MetadataValue], model_tags: Mapping[type[RowModel], str],
-        tag_field: str, version_field: str, current_version: int,
+    def __init__(self,
+        *,
+        metadata_model: type[MetadataValue],
+        model_tags: Mapping[type[RowModel], str],
+        tag_field: str,
+        version_field: str,
+        current_version: int,
         metadata_defaults: Mapping[str, Any] | None = None,
     ):
+        # 行モデルと固定名を同じ対応表から組み、JSONLの照合メタにも同じ名前を使う。
         self._rows = ModelBinding(tuple(model_tags))
         self._metadata = ModelBinding(metadata_model)
         self._tags = dict(model_tags)
@@ -44,12 +49,16 @@ class RowsModelCodec(Generic[MetadataValue, RowModel]):
         """
         return tuple(self._models)
 
-    def decode_metadata(self, value: dict[str, Any]) -> MetadataValue:
+    def decode_metadata(self,
+        value: dict[str, Any],
+    ) -> MetadataValue:
         """ 現在版のメタを検証し、モデルに定義された既定値も適用する。
         """
         return restore_metadata(self._metadata, value, self._metadata_defaults)
 
-    def decode(self, value: dict[str, Any]) -> RowsDocument[MetadataValue, RowModel]:
+    def decode(self,
+        value: dict[str, Any],
+    ) -> RowsDocument[MetadataValue, RowModel]:
         """ upcast後の行だけをモデルへ復元する。旧項目はcastが処理するまで保持する。
         """
         # 版変換済みの文書を、メタの型と各行の型へ分けて検証する。
@@ -76,7 +85,9 @@ class RowsModelCodec(Generic[MetadataValue, RowModel]):
                 raise SerializationError(f"現在版の{row_number}件目が行モデルと一致しません") from error
         return RowsDocument(metadata=metadata, rows=rows)
 
-    def encode(self, document: RowsDocument[MetadataValue, RowModel]) -> dict[str, Any]:
+    def encode(self,
+        document: RowsDocument[MetadataValue, RowModel],
+    ) -> dict[str, Any]:
         """ 現在版の辞書を作る。混在モデルの識別情報もdowncastの対象へ含める。
         """
         # cast関数が扱うキーを一定にするため、内部辞書ではフィールド名を使う。

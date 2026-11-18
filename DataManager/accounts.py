@@ -11,7 +11,9 @@ class AccountFiles:
     """ user.csvを必要な場面で読み直す。認証やログイン状態の保持は担当しない。
     """
 
-    def __init__(self, directory: Path):
+    def __init__(self,
+        directory: Path,
+    ):
         """ 利用者情報のフォルダと、CSVを復元するモデルを指定する。
         """
         self._users = RowsRepository(

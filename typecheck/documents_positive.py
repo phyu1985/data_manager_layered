@@ -31,7 +31,10 @@ def accepted(directory: Path):
     repository.save_document('data.jsonl', restored, overwrite=True)
     repository.save_document('document-copy.jsonl', restored)
 
-def accepted_two_tables(directory: Path, serializer: TwoTableCsvSerializer):
+def accepted_two_tables(
+    directory: Path,
+    serializer: TwoTableCsvSerializer,
+):
     """ 二段の行型も、文書モデルの注釈からcastなしで推論できる。
     """
     class Upper(BaseModel):
@@ -46,7 +49,9 @@ def accepted_two_tables(directory: Path, serializer: TwoTableCsvSerializer):
         lower: list[Lower]
 
     repository = ObjectRepository(
-        model=Document, base_directory=directory, serializers_by_extension={".csv": serializer},
+        model=Document,
+        base_directory=directory,
+        serializers_by_extension={".csv": serializer},
     )
     service = FileService(repository=repository, path="tables.csv")
     document = service.load()
@@ -61,7 +66,8 @@ def accepted_yaml_rows(directory: Path):
     """ YAMLでも一覧・型付きメタの推論が同じになることを確認する。
     """
     repository = RowsRepository(
-        model=Measurement, base_directory=directory,
+        model=Measurement,
+        base_directory=directory,
         serializers_by_extension={".yaml": YamlRowsSerializer()},
     )
     assert_type(repository.load("rows.yaml"), list[Measurement])
@@ -80,7 +86,10 @@ def configured_metadata_types(directory: Path):
     repository = RowsRepository(model=Measurement, metadata_model=Metadata, base_directory=directory)
     assert_type(repository.load("data.jsonl"), list[Measurement])
     assert_type(repository.load_document("data.jsonl"), RowsDocument[Metadata, Measurement])
-    assert_type(repository.load_document("data.jsonl", metadata_model=Metadata), RowsDocument[Metadata, Measurement])
+    assert_type(
+        repository.load_document("data.jsonl", metadata_model=Metadata),
+        RowsDocument[Metadata, Measurement],
+    )
 
     default = RowsRepository[Measurement](model=Measurement, base_directory=directory)
     assert_type(default.load_document("data.jsonl"), RowsDocument[dict[str, Any], Measurement])
@@ -89,7 +98,10 @@ def configured_metadata_types(directory: Path):
     assert_type(explicit.load_document("data.jsonl"), RowsDocument[Metadata, Measurement])
 
     raw = RowsRepository[dict[str, Any], Metadata](model=dict, metadata_model=Metadata, base_directory=directory)
-    assert_type(raw.with_jsonl_models(("Measurement",)).load_document("data.jsonl"), RowsDocument[Metadata, dict[str, Any]])
+    assert_type(
+        raw.with_jsonl_models(("Measurement",)).load_document("data.jsonl"),
+        RowsDocument[Metadata, dict[str, Any]],
+    )
 
 
 
@@ -97,7 +109,9 @@ def accepted_hdf5_rows(directory: Path):
     """ バイナリ形式でも、本文とメタの型を通常のRowsと同じように推論できる。
     """
     repository = RowsRepository(
-        model=Measurement, metadata_model=Metadata, base_directory=directory,
+        model=Measurement,
+        metadata_model=Metadata,
+        base_directory=directory,
         serializers_by_extension={".h5": Hdf5RowsSerializer()},
     )
     assert_type(repository.load("data.h5"), list[Measurement])

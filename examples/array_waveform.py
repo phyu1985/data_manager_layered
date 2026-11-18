@@ -33,7 +33,10 @@ def read_header(stream: BinaryIO) -> WaveformHeader:
     return WaveformHeader(values=header, data_offset=4 + length)
 
 
-def write_header(header: Mapping[str, Any], body: bytes) -> bytes:
+def write_header(
+    header: Mapping[str, Any],
+    body: bytes,
+) -> bytes:
     """ 架空ヘッダを生成する。実運用では社内の正式な処理へ差し替える。
     """
     text = json.dumps({**header, "data_bytes": len(body)}, ensure_ascii=False).encode("utf-8")
@@ -47,8 +50,10 @@ def upcast(value: dict[str, Any]) -> dict[str, Any]:
     return {
         **value,
         "metadata": {
-            "sample_rate_hz": old["sample_rate"], "channels": old["channels"],
-            "endianness": old["endianness"], "signed": old["signed"],
+            "sample_rate_hz": old["sample_rate"],
+            "channels": old["channels"],
+            "endianness": old["endianness"],
+            "signed": old["signed"],
         },
         "retained_values": {"legacy_header": dict(old)},
     }
@@ -62,8 +67,10 @@ def downcast(value: dict[str, Any]) -> dict[str, Any]:
         **value,
         "metadata": {
             **value["retained_values"].get("legacy_header", {}),
-            "sample_rate": meta["sample_rate_hz"], "channels": meta["channels"],
-            "endianness": meta["endianness"], "signed": meta["signed"],
+            "sample_rate": meta["sample_rate_hz"],
+            "channels": meta["channels"],
+            "endianness": meta["endianness"],
+            "signed": meta["signed"],
         },
         "retained_values": {},
     }
@@ -105,8 +112,10 @@ def sample_versioned_waveforms(directory: Path):
     legacy = BinaryWaveformSerializer(options=options)
     data = np.arange(24, dtype=np.int16).reshape(6, 2, 2)
     original: dict[str, Any] = {
-        "version": 0, "metadata": {"sample_rate": 1000, "channels": [2, 5], "note": "keep"},
-        "data": data, "retained_values": {},
+        "version": 0,
+        "metadata": {"sample_rate": 1000, "channels": [2, 5], "note": "keep"},
+        "data": data,
+        "retained_values": {},
     }
     source = directory / "source.bin"
     source_bytes = legacy.dumps(original)
@@ -121,7 +130,8 @@ def sample_versioned_waveforms(directory: Path):
     )
     converter = VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast})
     repository = VersionedWaveformRepository(
-        repository=raw, converter=converter,
+        repository=raw,
+        converter=converter,
         codec=WaveformModelCodec(metadata_model=Meta, version_field="version", current_version=1),
     )
     document = repository.load("source.bin")
@@ -139,7 +149,11 @@ def sample_versioned_waveforms(directory: Path):
     assert legacy.load_file(directory / "export.bin")["metadata"]["note"] == "keep"
     assert source.read_bytes() == source_bytes
 
-    fractional = WaveformDocument(metadata=restored.metadata, data=restored.data.astype(float) + 0.5, retained_values=restored.retained_values)
+    fractional = WaveformDocument(
+        metadata=restored.metadata,
+        data=restored.data.astype(float) + 0.5,
+        retained_values=restored.retained_values,
+    )
     try:
         repository.for_version(0).save("invalid.bin", fractional)
     except SerializationError:
@@ -153,7 +167,8 @@ def sample_versioned_waveforms(directory: Path):
         return value
 
     protected = VersionedWaveformRepository.for_model(
-        repository=raw, model=Meta,
+        repository=raw,
+        model=Meta,
         converter=VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: illegal_downcast}),
     )
     original_array = restored.data.copy()
@@ -192,11 +207,19 @@ def sample_binary_options(directory: Path):
     for signed, dtype in ((True, np.int16), (False, np.uint16)):
         for endianness in ("little", "big"):
             array = np.array([0, 1, 2, 3], dtype=dtype).reshape(1, 2, 2)
-            serializer = BinaryWaveformSerializer(options=WaveformOptions(
-                header_reader=read_header, header_writer=write_header, signed=signed, endianness=endianness,
-            ))
+            serializer = BinaryWaveformSerializer(
+                options=WaveformOptions(
+                    header_reader=read_header,
+                    header_writer=write_header,
+                    signed=signed,
+                    endianness=endianness,
+                ),
+            )
             value: dict[str, Any] = {
-                "version": 0, "metadata": {"channels": [1, 3]}, "data": array, "retained_values": {},
+                "version": 0,
+                "metadata": {"channels": [1, 3]},
+                "data": array,
+                "retained_values": {},
             }
             np.testing.assert_array_equal(serializer.loads(serializer.dumps(value))["data"], array)
             empty = {**value, "data": np.zeros((0, 2, 2), dtype=dtype)}
@@ -215,10 +238,14 @@ def sample_injected_encryption(directory: Path):
         return BytesIO(transform(stream.read()))
 
     options = WaveformOptions(
-        header_reader=read_header, header_writer=write_header, decryptor=decrypt, encryptor=transform,
+        header_reader=read_header,
+        header_writer=write_header,
+        decryptor=decrypt,
+        encryptor=transform,
     )
     value = WaveformDocument(
-        metadata={"channels": [1, 3]}, data=np.arange(4, dtype=np.int16).reshape(1, 2, 2),
+        metadata={"channels": [1, 3]},
+        data=np.arange(4, dtype=np.int16).reshape(1, 2, 2),
     )
     repository = WaveformRepository(base_directory=directory, options=options)
     repository.save("encrypted.shn", value)

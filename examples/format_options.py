@@ -57,7 +57,8 @@ def sample_jsonl(directory: Path):
     """
     serializer = JsonlSerializer.for_models(model_tags={Measurement: "measurement", Note: "note"})
     repository = RowsRepository[Measurement | Note](
-        model=(Measurement, Note), base_directory=directory,
+        model=(Measurement, Note),
+        base_directory=directory,
         serializers_by_extension={".jsonl": serializer},
     )
     file = FileService(repository=repository, path="mixed.jsonl")
@@ -71,11 +72,13 @@ def sample_kv_values(directory: Path):
     """
     source = directory / "values_header.txt"
     source.write_text(
-        "# description\n# 2026-11-10\n# 0\nthreshold: 3\n", encoding="utf-8",
+        "# description\n# 2026-11-10\n# 0\nthreshold: 3\n",
+        encoding="utf-8",
     )
     options = KvOptions().with_value_header(("saved_at", "version"), skip=1)
     repository = ObjectRepository(
-        model=Settings, base_directory=directory,
+        model=Settings,
+        base_directory=directory,
         serializers_by_extension={".txt": KvSerializer(options=options)},
     )
     settings = repository.load("values_header.txt")
@@ -91,10 +94,12 @@ def sample_kv_pairs(directory: Path):
     """
     source = directory / "pairs_header.txt"
     source.write_text(
-        "# saved_at: 2026-11-10\n# version: 0\nthreshold: 3\n", encoding="utf-8",
+        "# saved_at: 2026-11-10\n# version: 0\nthreshold: 3\n",
+        encoding="utf-8",
     )
     repository = ObjectRepository(
-        model=Settings, base_directory=directory,
+        model=Settings,
+        base_directory=directory,
         serializers_by_extension={".txt": KvSerializer(options=KvOptions().with_key_value_header())},
     )
     assert repository.load("pairs_header.txt") == Settings(saved_at="2026-11-10", version=0, threshold=3)
@@ -103,19 +108,29 @@ def sample_kv_pairs(directory: Path):
 def sample_blocks(directory: Path):
     """ 列と保存見出しを、モデル直下・属性一覧ごとの行定義へまとめる。
     """
-    serializer = BlockRowsSerializer(options=BlockRowsOptions(rows=(
-        BlockRow.root("id"),
-        BlockRow.items("attrs", "name", "value", header=("attribute_1", "value_1")),
-        BlockRow.items("attrs", "name", "value", header=("attribute_2", "value_2")),
-        BlockRow.root("length"),
-    )))
+    serializer = BlockRowsSerializer(
+        options=BlockRowsOptions(
+            rows=(
+                BlockRow.root("id"),
+                BlockRow.items("attrs", "name", "value", header=("attribute_1", "value_1")),
+                BlockRow.items("attrs", "name", "value", header=("attribute_2", "value_2")),
+                BlockRow.root("length"),
+            ),
+        ),
+    )
     repository = RowsRepository(
-        model=BlockItem, base_directory=directory, serializers_by_extension={".txt": serializer},
+        model=BlockItem,
+        base_directory=directory,
+        serializers_by_extension={".txt": serializer},
     )
     file = FileService(repository=repository, path="blocks.txt")
-    rows = [BlockItem(
-        id=1, attrs=[Attribute(name="a", value=1), Attribute(name="b", value=2)], length=10,
-    )]
+    rows = [
+        BlockItem(
+            id=1,
+            attrs=[Attribute(name="a", value=1), Attribute(name="b", value=2)],
+            length=10,
+        ),
+    ]
     file.save(rows)
     assert file.load() == rows
 

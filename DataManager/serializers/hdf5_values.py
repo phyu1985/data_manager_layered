@@ -51,7 +51,11 @@ def validate_hdf5_name(name: str):
         raise SerializationError("HDF5の項目名は空でなく、/やNULを含まない単独の名前が必要です")
 
 
-def write_metadata(parent: Any, name: str, metadata: dict[str, Any]):
+def write_metadata(
+    parent: Any,
+    name: str,
+    metadata: dict[str, Any],
+):
     """ メタを属性へ保存する。attrsで表現できない構造は名前付きJSON datasetへ残す。
     """
     h5py = get_h5py()
@@ -113,13 +117,18 @@ def _attribute_value(value: Any) -> Any:
     return value
 
 
-def read_metadata(parent: Any, name: str) -> dict[str, Any]:
+def read_metadata(
+    parent: Any,
+    name: str,
+) -> dict[str, Any]:
     """ attrsと構造メタを合わせて辞書へ戻す。従来のJSONメタdatasetも読める。
     """
     h5py = get_h5py()
     if not isinstance(parent.get(name, getlink=True), h5py.HardLink):
         raise SerializationError("メタはファイル内の項目である必要があります")
     node = parent[name]
+
+    # 旧形式のJSONスカラーdatasetは、そのまま辞書へ復元して読込互換を保つ。
     if isinstance(node, h5py.Dataset):
         if node.shape != () or h5py.check_string_dtype(node.dtype) is None:
             raise SerializationError("従来メタはJSON文字列スカラーである必要があります")
@@ -127,6 +136,7 @@ def read_metadata(parent: Any, name: str) -> dict[str, Any]:
     if not isinstance(node, h5py.Group):
         raise SerializationError("メタには属性を持つgroupが必要です")
 
+    # 現在形式はattrsを先に戻し、構造を持つ項目のJSON datasetを同じメタ辞書へ加える。
     values = {key: _attribute_value(value) for key, value in node.attrs.items()}
     for key in node:
         if key in values:

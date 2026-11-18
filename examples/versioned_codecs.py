@@ -44,7 +44,10 @@ def sample_object(directory: Path):
     )
     codec = ObjectModelCodec(model=Reading, version_field="version", current_version=1)
     repository = VersionedObjectRepository(
-        repository=raw, converter=converter, codec=codec, version_fields={0: "config"},
+        repository=raw,
+        converter=converter,
+        codec=codec,
+        version_fields={0: "config"},
     )
     value = repository.load("source.json")
     assert value == Reading(value=8)
@@ -55,7 +58,10 @@ def sample_object(directory: Path):
     assert (directory / "source.json").read_bytes() == original
 
     configured = VersionedObjectRepository.for_model(
-        repository=raw, converter=converter, model=Reading, version_fields={0: "config"},
+        repository=raw,
+        converter=converter,
+        model=Reading,
+        version_fields={0: "config"},
     )
     assert configured.load("source.json") == value
 
@@ -92,19 +98,28 @@ def sample_rows(directory: Path):
     """ Rowsのメタ内のconfigを読み、codecの固定名をJSONLへ自動登録する。
     """
     raw = RowsRepository(model=dict, base_directory=directory)
-    raw.save_document("source.jsonl", RowsDocument(
-        metadata={"config": 0, "device": "A001"},
-        rows=[{"kind": "reading", "old_value": 8}, {"kind": "note", "comment": "checked"}],
-    ))
+    raw.save_document(
+        "source.jsonl",
+        RowsDocument(
+            metadata={"config": 0, "device": "A001"},
+            rows=[{"kind": "reading", "old_value": 8}, {"kind": "note", "comment": "checked"}],
+        ),
+    )
     original = (directory / "source.jsonl").read_bytes()
     converter = VersionConverter(current_version=1, upcasts={0: upcast_rows}, downcasts={1: downcast_rows})
     tags: dict[type[Reading | Note], str] = {Reading: "reading", Note: "note"}
     codec = RowsModelCodec(
-        metadata_model=Metadata, model_tags=tags,
-        tag_field="type", version_field="version", current_version=1,
+        metadata_model=Metadata,
+        model_tags=tags,
+        tag_field="type",
+        version_field="version",
+        current_version=1,
     )
     repository = VersionedRowsRepository(
-        repository=raw, converter=converter, codec=codec, version_fields={0: "config"},
+        repository=raw,
+        converter=converter,
+        codec=codec,
+        version_fields={0: "config"},
     )
     document = repository.load_document("source.jsonl")
     assert document == RowsDocument(Metadata(version=1, source="A001"), [Reading(value=8), Note(text="checked")])
@@ -120,7 +135,10 @@ def sample_rows(directory: Path):
     assert (directory / "source.jsonl").read_bytes() == original
 
     configured = VersionedRowsRepository.for_models(
-        repository=raw, converter=converter, metadata_model=Metadata, model_tags=tags,
+        repository=raw,
+        converter=converter,
+        metadata_model=Metadata,
+        model_tags=tags,
         version_fields={0: "config"},
     )
     assert configured.load_document("source.jsonl") == document
@@ -153,24 +171,30 @@ def sample_custom_readers(directory: Path):
     converter = VersionConverter(current_version=2, upcasts={}, downcasts={})
     raw_object = ObjectRepository(model=dict, base_directory=directory)
     objects = VersionedObjectRepository(
-        repository=raw_object, converter=converter,
+        repository=raw_object,
+        converter=converter,
         codec=FunctionCodec(
             decode_current=lambda value: Reading(value=value["value"]),
             encode_current=lambda value: {"version": 2, "format": 2, "value": value.value},
         ),
-        read_version=read_format, version_fields={2: None},
+        read_version=read_format,
+        version_fields={2: None},
     )
     objects.save("custom.json", Reading(value=11))
     assert raw_object.load("custom.json") == {"format": 2, "value": 11}
     assert objects.for_version(None).load("custom.json") == Reading(value=11)
 
     rows = VersionedRowsRepository(
-        repository=RowsRepository(model=dict, base_directory=directory), converter=converter,
+        repository=RowsRepository(model=dict, base_directory=directory),
+        converter=converter,
         codec=RowsFunctionCodec(
-            decode_current=decode_document, encode_current=encode_document,
-            metadata_model=FormatMetadata, model_names=("reading",),
+            decode_current=decode_document,
+            encode_current=encode_document,
+            metadata_model=FormatMetadata,
+            model_names=("reading",),
         ),
-        read_version=read_format, version_fields={2: None},
+        read_version=read_format,
+        version_fields={2: None},
     )
     document = RowsDocument(metadata=FormatMetadata(format=2), rows=[Reading(value=11)])
     rows.save_document("custom.jsonl", document)
@@ -188,14 +212,19 @@ def sample_invalid_configuration(directory: Path):
     codec = ObjectModelCodec(model=Reading, version_field="version", current_version=1)
     for create in (
         lambda: VersionedObjectRepository(
-            repository=raw, converter=converter, codec=codec,
+            repository=raw,
+            converter=converter,
+            codec=codec,
             decode_current=lambda value: Reading(value=value["value"]),
         ),
         lambda: VersionedObjectRepository(repository=raw, converter=converter, codec=codec, version_fields={1: None}),
         lambda: VersionedRowsRepository.for_models(
-            repository=RowsRepository(model=dict, base_directory=directory), converter=converter,
-            metadata_model=Metadata, model_tags={Reading: "reading"},
-            version_fields={0: "config"}, metadata_version_fields={0: "config"},
+            repository=RowsRepository(model=dict, base_directory=directory),
+            converter=converter,
+            metadata_model=Metadata,
+            model_tags={Reading: "reading"},
+            version_fields={0: "config"},
+            metadata_version_fields={0: "config"},
         ),
     ):
         try:
@@ -206,7 +235,8 @@ def sample_invalid_configuration(directory: Path):
             raise AssertionError("矛盾する構成を受け付けてはいけません")
 
     wrong = VersionedObjectRepository(
-        repository=raw, converter=converter,
+        repository=raw,
+        converter=converter,
         codec=FunctionCodec(
             decode_current=lambda value: Reading(value=value["value"]),
             encode_current=lambda value: {"version": 0, "value": value.value},

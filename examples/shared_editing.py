@@ -18,7 +18,9 @@ def run(root: Path):
     first = AnalysisWorkspace(directory)
     second = AnalysisWorkspace(directory)
     other = AnalysisWorkspace(root / "datasets" / "sample02")
-    first.save_initial(AnalysisPresets(threshold=10, gain=1, measurements=[Measurement(measurement_id="a", value=20)]))
+    first.save_initial(
+        AnalysisPresets(threshold=10, gain=1, measurements=[Measurement(measurement_id="a", value=20)]),
+    )
 
     with first.edit() as old:
         old.threshold = 99

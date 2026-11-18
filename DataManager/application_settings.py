@@ -30,7 +30,9 @@ def load_application_settings(path: Path) -> ApplicationSettings:
     settings = ObjectRepository(
         model=ApplicationSettings,
         base_directory=source.parent,
-    ).load(source.name)
+    ).load(
+        source.name,
+    )
 
     # 相対パスはこのJSONの場所を基準に絶対化し、どの画面から呼んでも同じ場所を参照する。
     return ApplicationSettings(

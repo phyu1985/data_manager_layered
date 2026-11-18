@@ -37,7 +37,8 @@ def sample_rows(directory: Path):
     versioned = VersionedRowsRepository.for_models(
         repository=RowsRepository(model=dict, base_directory=directory),
         converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
-        metadata_model=Metadata, model_tags={Reading: "reading"},
+        metadata_model=Metadata,
+        model_tags={Reading: "reading"},
     )
     file = FileService(repository=versioned, path="versioned_rows.jsonl")
     file.save(rows)
@@ -76,7 +77,8 @@ def sample_custom_codec(directory: Path):
 
     def encode(document: RowsDocument[CountMetadata, Reading]) -> dict[str, Any]:
         return {
-            "version": 1, "metadata": document.metadata.model_dump(),
+            "version": 1,
+            "metadata": document.metadata.model_dump(),
             "rows": [row.model_dump() for row in document.rows],
         }
 
@@ -107,7 +109,8 @@ def sample_object(directory: Path):
     raw = ObjectRepository(model=dict, base_directory=directory)
     raw.save("old.json", {"version": 0, "old_value": 7})
     repository = VersionedObjectRepository.for_model(
-        repository=raw, model=Reading,
+        repository=raw,
+        model=Reading,
         converter=VersionConverter(
             current_version=1,
             upcasts={0: lambda value: {"value": value["old_value"]}},
@@ -140,9 +143,13 @@ def sample_format_options(directory: Path):
     else:
         raise AssertionError("読取専用設定で保存してはいけません")
 
-    yaml = YamlRowsSerializer(dump_options=YamlRowsDumpOptions(
-        indent_mapping=4, indent_sequence=6, indent_offset=2,
-    ))
+    yaml = YamlRowsSerializer(
+        dump_options=YamlRowsDumpOptions(
+            indent_mapping=4,
+            indent_sequence=6,
+            indent_offset=2,
+        ),
+    )
     records = [{"name": "A", "values": {"first": 1}}]
     text = yaml.dumps(records, binding)
     assert text.startswith("  -")

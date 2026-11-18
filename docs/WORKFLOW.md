@@ -1,51 +1,38 @@
-# 生データから帳票まで
+# 生データから再解析・帳票まで
 
-実行する全体例は`python main.py outputs/demo`です。処理の本体はUseCase/end_to_end.pyのrun、表示はView/end_to_end.pyにあります。
+```powershell
+python main.py outputs/run01
+python main.py outputs/run02 --report-format xlsx
+```
+
+処理は[UseCase/end_to_end.py](../UseCase/end_to_end.py)、表示は[View/end_to_end.py](../View/end_to_end.py)です。
 
 ```mermaid
-flowchart TD
-    A[CSV / JSONLの生データ] --> B[DataManager.raw_readingsで読取]
-    B --> C[ProcessingPresetsを組み立てる]
-    C --> D[Domain.processingで加工]
-    D --> E[初回保存: settings.yaml + measurements.jsonl]
-    E --> F[解析データフォルダを列挙・選択]
-    F --> G[保存済み一式を読み直す]
-    G --> H[編集権を取得しAnalysisPresetsを受け取る]
-    H --> I[Domain.analysisで解析]
-    I --> I2[UseCaseで結果をPresetsへ反映]
-    I2 --> J[測定の並びだけ変更: JSONLだけ保存]
-    J --> K[編集を終え、再度読み直す]
-    K --> L[しきい値を変えて再解析]
-    L --> N[YAMLとJSONLを保存]
-    N --> O[最新保存値を読み、ReportRowへまとめる]
-    O --> P{希望する帳票}
-    P --> Q[CSV]
-    P --> R[JSONL]
-    P --> S[Excel]
+flowchart LR
+    Raw[CSV / 外部JSONL] --> Input[ProcessingPresets]
+    Input --> Processing[加工]
+    Processing --> Initial[設定と測定を新規保存]
+    Initial --> Select[解析フォルダを選択・再読]
+    Select --> Analysis[解析と結果反映]
+    Analysis --> Save[変更したファイルを保存]
+    Save --> Reopen[再読・条件変更・再解析]
+    Reopen --> Report[帳票明細をCSV / JSONL / Excelへ出力]
 ```
 
-合成入力の値は10、18、22、30です。加工は先頭値を基準に差分へ倍率を掛け、0、8、12、20にします。解析はしきい値に近い順に確認順位を決め、しきい値を超える件数を集計します。最初のしきい値10では2件、再解析の18では1件です。実業務の解析を再現するものではなく、ファイルと処理の接続を追える計算です。
+| 段階 | 実装と判断 |
+|---|---|
+| 読込 | read_rawがCSV / メタなし外部JSONLをRawReadingへ復元 |
+| 加工入力 | UseCaseが必要な値をProcessingPresetsへ集める |
+| 加工 | Domain.process_readingsが先頭値を基準に倍率補正し、新しい解析入力を返す |
+| 初回保存 | AnalysisWorkspace.save_initialで設定YAML・測定JSONLを揃える |
+| 選択 | 必要ファイルのあるフォルダを列挙。メモリ上の加工結果を流用せず再読 |
+| 初回解析 | Domainが確認順を計算し、UseCaseが反映。例では測定JSONLだけ更新 |
+| 再解析 | 閉じて再読し、しきい値も変更するため設定と測定を更新 |
+| 帳票 | 保存済みの値からReportRowを作り、ReportRepository.saveへ渡す |
 
-```python
-from pathlib import Path
-from UseCase.analysis import AnalysisWorkspace, apply_analysis_result
-from Domain.analysis import analyze_readings
+帳票は出力専用です。加工・解析の保存データとして読み戻しません。全工程で増えるデータは設定・測定・選択形式の帳票です。
 
-workspace = AnalysisWorkspace(Path("outputs/demo/datasets/sample01"))
-with workspace.edit() as presets:
-    presets.threshold = 15
-    result = analyze_readings(presets)       # 計算だけ。presetsは変わらない
-    apply_analysis_result(presets, result)   # 確認順を編集値へ反映
-    workspace.save_settings(presets, overwrite=True)
-    workspace.save_measurements(presets, overwrite=True)
-```
+編集はworkspace.editの間だけ有効です。同じPresetsを同じスレッドから保存し、置換直前にも編集権を検証します。
+ファイル選択や処理手順はUseCase、数式・並び順はDomain、形式と保存はDataManagerに置きます。
 
-`result.summary`が表示用の集計、`apply_analysis_result`が編集値への反映です。計算後にしきい値や測定値が変わっていれば、反映はエラーにして再計算を求めます。反映してもファイルは更新されず、保存は変更対象ごとに選びます。
-
-計算はDomain、反映と実行順はUseCase、編集権と保存はAnalysisWorkspaceの役割です。入力値だけで計算を試せるうえ、いつ編集・保存するかが呼出箇所で分かります。WorkspaceはPresetsそのものではなく、編集期間を管理する窓口です。
-
-編集期間は共有の所有者情報で管理し、保存の確定時に編集権を再検証します。強制引継ぎと導入条件は[共有編集権](SHARED_EDITING.md)を参照してください。エディタ等から直接書き換える操作をOS全体で禁止するものではありません。
-
-初回は設定と測定を両方保存します。以降は変更したファイルだけを保存します。これは複数ファイルの一括コミットではありません。途中で停止すれば一式に新旧が混ざる可能性があり、詳細はLIMITATIONS.mdに示します。
-
-互換出力・旧項目保持・外部集約情報の更新は`python -m examples.workflow outputs/compat-demo --excel`で追えます。外部更新は保存成功後に実行し、失敗時は保存済みデータから再試行できます。DBと実画面の更新ボタンは接続していません。
+画面をまたいで編集値を保持する例は[Sessionの流れ](APPLICATION_SESSIONS.md)へ。配列を含む複数ファイルの例は[保存構成](ANALYSIS_STORAGE.md)へ。

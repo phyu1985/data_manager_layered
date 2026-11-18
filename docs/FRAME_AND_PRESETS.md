@@ -1,26 +1,20 @@
-# DataFrameの読取とPresetsの対応付け
+# DataFrameとPresets
 
-一度だけ表にするなら、従来どおりto_frame(rows, columns=...)で十分です。
-同じ列・dtypeで頻繁に読む場合はFrameReaderへまとめます。
+一度だけ表にするならto_frame(rows, columns=...)、同じ列・dtypeで頻繁に読むならFrameReaderを使います。ModelBindingへpandas型を混ぜず、書式・版変換を終えてから表にします。
 
 ```python
 reader = FrameReader(
     repository=RowsRepository(model=dict, base_directory=directory),
-    columns=("name", "value"), dtypes={"value": "Float64"},
+    columns=("name", "value"),
+    dtypes={"value": "Float64"},
 )
 frame = reader.load("table.csv")
 ```
 
-FrameReaderはパスを固定せず、RepositoryのloadとDataFrame変換を組み合わせます。
-RowsRepositoryでもVersionedRowsRepositoryでも、行一覧の読取契約を満たすものを接続できます。
-ModelBindingへpandas型を混ぜず、CSVの独自ヘッダや版変換を終えてから表にします。
+通常・版付きのRows読取を接続できます。FrameReaderは読取専用です。保存はfrom_frame(frame, model=...)で行へ戻し、メタが必要なら文書へ組み直します。列の取りこぼしを避け、欠損値はNoneへ揃えます。追加依存はrequirements-pandas.txt、実行例は[frame_reader.py](../examples/frame_reader.py)です。
 
-読取専用です。メタを持たないDataFrameをそのまま保存してファイルのメタを消す処理は提供しません。
-保存時はfrom_frame(frame, model=...)で行へ戻し、必要なメタを含めてRepositoryへ渡してください。
-pandasは追加依存で、利用する場合はrequirements-pandas.txtを導入します。
+Presetsは加工・解析へ渡す入力、Sessionは編集中の状態、Filesは入出力の対応付けです。Presetsが20〜30項目になっても、数だけで細かい子モデルへ分ける必要はありません。入力組立てと結果反映を一か所ずつにまとめ、処理ごとの要求を明示します。
 
-実行例: `python -m examples.frame_reader outputs/frame-reader`。
+同名項目の対応はfrom_attributes=Trueも使えます。ただし可変値の共有を避けるため、必要なモデル・配列のコピー範囲を明示します。計算は入力を書き換えず、UseCaseが結果をSessionへ反映します。
 
-Presetsの20〜30項目は、数だけで細かい子モデルへ分ける必要はありません。
-[解析一式の保存構成](ANALYSIS_STORAGE.md)とexamples/analysis_bundle/files.pyのassemble_presetsを参照してください。
-読込の対応付けを一か所、保存側を対象モデルごとにまとめ、同名項目にはfrom_attributes=Trueを使います。
+構成例：[analysis_bundle/files.py](../examples/analysis_bundle/files.py)、[application_sessions.py](../examples/application_sessions.py)。全体像は[アプリのSession](APPLICATION_SESSIONS.md)を参照してください。

@@ -21,7 +21,10 @@ LINE = Side(style="thin", color=GRAY)
 TABLE_BORDER = Border(left=LINE, right=LINE, top=LINE, bottom=LINE)
 
 
-def _set_value(cell, value):
+def _set_value(
+    cell,
+    value,
+):
     """ 出力値を書き込み、業務データの数式注入を防ぐ。
     """
     cell.value = value
@@ -39,20 +42,29 @@ def render_code(data: WorkbookData) -> Workbook:
     default_sheet = wb.active
     if default_sheet is not None:
         wb.remove(default_sheet)
+
+    # 既定シートを除いたWorkbookへ、検証・配置済みのシートを順に描画する。
     for sheet in data.sheets:
         ws = wb.create_sheet(sheet.name)
         _render_code_sheet(ws, sheet)
     return wb
 
 
-def _style_header(cell, *, dark: bool = False):
+def _style_header(
+    cell,
+    *,
+    dark: bool = False,
+):
     cell.fill = PatternFill("solid", fgColor=BLUE if dark else PALE)
     cell.font = Font(name="Meiryo", size=10, bold=True, color="FFFFFF" if dark else BLUE)
     cell.alignment = Alignment(horizontal="center", vertical="center")
     cell.border = TABLE_BORDER
 
 
-def _render_code_sheet(ws: Worksheet, sheet: SheetData):
+def _render_code_sheet(
+    ws: Worksheet,
+    sheet: SheetData,
+):
     """ 共通情報・二段見出し・明細を順に置き、最後に表示と印刷設定を整える。
     """
     # 上部の共通情報を先に描画し、その下に表の見出しと明細を配置する。
@@ -121,14 +133,23 @@ def _snapshot(cell) -> dict:
     """
     return {
         # テンプレート自身の数式と、業務データに含まれる文字列を区別する。
-        "value": cell.value, "data_type": cell.data_type,
-        "font": copy(cell.font), "fill": copy(cell.fill),
-        "border": copy(cell.border), "alignment": copy(cell.alignment),
-        "number_format": cell.number_format, "protection": copy(cell.protection),
+        "value": cell.value,
+        "data_type": cell.data_type,
+        "font": copy(cell.font),
+        "fill": copy(cell.fill),
+        "border": copy(cell.border),
+        "alignment": copy(cell.alignment),
+        "number_format": cell.number_format,
+        "protection": copy(cell.protection),
     }
 
 
-def _paste(ws: Worksheet, row: int, col: int, snap: dict):
+def _paste(
+    ws: Worksheet,
+    row: int,
+    col: int,
+    snap: dict,
+):
     """ 見本セルの値・書式を複製する。数式は信頼するテンプレートだけで許可。
     """
     cell = ws.cell(row, col)
@@ -146,11 +167,21 @@ def _paste(ws: Worksheet, row: int, col: int, snap: dict):
     cell.protection = copy(snap["protection"])
 
 
-def _check_empty(ws: Worksheet, start_row: int, end_row: int, start_col: int, end_col: int):
+def _check_empty(
+    ws: Worksheet,
+    start_row: int,
+    end_row: int,
+    start_col: int,
+    end_col: int,
+):
     """ 見本の展開先に値・結合がないか確認する。書式だけのセルは許容する。
     """
-    for row in ws.iter_rows(min_row=start_row, max_row=end_row,
-                            min_col=start_col, max_col=end_col):
+    for row in ws.iter_rows(
+        min_row=start_row,
+        max_row=end_row,
+        min_col=start_col,
+        max_col=end_col,
+    ):
         for cell in row:
             if cell.value is not None:
                 raise ReportError(f"シート '{ws.title}' の拡張先 {cell.coordinate} に既存の値があります")
@@ -163,7 +194,11 @@ def _check_empty(ws: Worksheet, start_row: int, end_row: int, start_col: int, en
             raise ReportError(f"シート '{ws.title}' の拡張先にセル結合があります: {merged}")
 
 
-def _render_template_sheet(ws: Worksheet, sheet: SheetData, place: Placement):
+def _render_template_sheet(
+    ws: Worksheet,
+    sheet: SheetData,
+    place: Placement,
+):
     """ Item見本を横に、Record見本を下に展開してから値を上書きする。
     """
     block_width = len(place.item_cols)
@@ -191,8 +226,12 @@ def _render_template_sheet(ws: Worksheet, sheet: SheetData, place: Placement):
         for (r, offset), snap in block.items():
             _paste(ws, r, target_col+offset, snap)
         for r1, r2, c1, c2 in block_merges:
-            ws.merge_cells(start_row=r1, end_row=r2,
-                           start_column=target_col+c1, end_column=target_col+c2)
+            ws.merge_cells(
+                start_row=r1,
+                end_row=r2,
+                start_column=target_col+c1,
+                end_column=target_col+c2,
+            )
         for offset in range(block_width):
             src = ws.column_dimensions[get_column_letter(first+offset)]
             dst = ws.column_dimensions[get_column_letter(target_col+offset)]
@@ -210,8 +249,12 @@ def _render_template_sheet(ws: Worksheet, sheet: SheetData, place: Placement):
             _paste(ws, target_row, col, snap)
         ws.row_dimensions[target_row].height = ws.row_dimensions[data_row].height
         for m in row_merges:
-            ws.merge_cells(start_row=target_row, end_row=target_row,
-                           start_column=m.min_col, end_column=m.max_col)
+            ws.merge_cells(
+                start_row=target_row,
+                end_row=target_row,
+                start_column=m.min_col,
+                end_column=m.max_col,
+            )
 
     # タイトルと上部の共通値
     for index, title in enumerate(sheet.item_titles):
@@ -241,10 +284,16 @@ def _render_template_sheet(ws: Worksheet, sheet: SheetData, place: Placement):
     ws.sheet_view.showGridLines = False
 
 
-def render_template(wb: Workbook, data: WorkbookData, placements: dict[str, Placement]) -> Workbook:
+def render_template(
+    wb: Workbook,
+    data: WorkbookData,
+    placements: dict[str, Placement],
+) -> Workbook:
     """ 検証済みの配置へ各シートを描画し、設定専用シートを除いて返す。
     """
     for sheet in data.sheets:
         _render_template_sheet(wb[sheet.name], sheet, placements[sheet.name])
+
+    # 描画が終わったら設定専用のシートを除き、利用者へ渡す帳票だけを残す。
     wb.remove(wb["__report__"])
     return wb

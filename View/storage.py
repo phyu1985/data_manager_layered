@@ -6,7 +6,12 @@ from pathlib import Path
 from UseCase.storage import LockCleanupReport, cleanup_storage, configure_storage
 
 
-def show_cleanup(phase: str, report: LockCleanupReport, *, always: bool = False):
+def show_cleanup(
+    phase: str,
+    report: LockCleanupReport,
+    *,
+    always: bool = False,
+):
     """ 使用中・失敗・対象外を区別し、清掃が必要だった場合の結果を表示する。
     """
     if not always and not report.removed and not report.remaining:
@@ -23,6 +28,8 @@ def main():
     """
     parser = argparse.ArgumentParser(description="データ保存先の設定・移行・ガード清掃")
     parser.add_argument("directory", type=Path, help="全利用者が参照するデータ保存先")
+
+    # 保存領域の移行と清掃を同時指定させず、利用者が選んだ保守操作を一つに確定する。
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--upgrade", action="store_true", help="全クライアント停止後に旧管理規約を移行")
     operation.add_argument("--cleanup", action="store_true", help="既存領域の未使用ガードを清掃し、残存理由を表示")

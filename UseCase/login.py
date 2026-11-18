@@ -10,7 +10,9 @@ class LoginUseCase:
     """ 一覧を読み、選ばれた利用者を確定する。パスワード認証はこの例の対象外。
     """
 
-    def __init__(self, settings: ApplicationSettings):
+    def __init__(self,
+        settings: ApplicationSettings,
+    ):
         """ 共通設定のフォルダから、今回のログイン操作で選択する一覧を取得する。
         """
         # 一覧はこのUseCaseの寿命だけ保持する。AppContextへFilesや一覧を持ち越さない。
@@ -24,7 +26,9 @@ class LoginUseCase:
         """
         return self._users
 
-    def select(self, user_id: str) -> LoginSession:
+    def select(self,
+        user_id: str,
+    ) -> LoginSession:
         """ 登録済みのIDだけを選ぶ。選択結果には一覧全体を持ち越さない。
         """
         # 画面から渡されたIDを一覧と照合し、見つかった利用者の情報だけをSessionへ包む。

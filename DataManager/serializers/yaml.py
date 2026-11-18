@@ -44,7 +44,10 @@ class YamlSerializer:
     どの範囲をロックするかはRepositoryが担当する。
     """
 
-    def __init__(self, *, dump_options: YamlDumpOptions | None = None):
+    def __init__(self,
+        *,
+        dump_options: YamlDumpOptions | None = None,
+    ):
         self._dump_options = dump_options or YamlDumpOptions()
 
     @property
@@ -68,11 +71,14 @@ class YamlSerializer:
         )
         return handler
 
-    def _load_document(self, serialized_text: str) -> dict[str, Any]:
+    def _load_document(self,
+        serialized_text: str,
+    ) -> dict[str, Any]:
         """ 最上位が文字列キーのマッピングである文書だけを受け入れる。
         """
         document: object = load_yaml_value(serialized_text, self._create_yaml_handler())
 
+        # 空文書だけは空マッピングとして扱い、Rows用のlistをObjectの設定と取り違えないようにする。
         if document is None:
             return cast(dict[str, Any], CommentedMap())
         if not isinstance(document, Mapping):
@@ -85,7 +91,11 @@ class YamlSerializer:
         to_plain_yaml_value(mapping_value, set())
         return cast(dict[str, Any], document)
 
-    def _trim_block_scalar_padding(self, document: Any, key: str, value: object):
+    def _trim_block_scalar_padding(self,
+        document: Any,
+        key: str,
+        value: object,
+    ):
         """ 保持する末尾改行と書式の空行が重なり、文字列の値が増えるのを防ぐ。
         """
         if (
@@ -96,6 +106,8 @@ class YamlSerializer:
         comments = document.ca.items.get(key)
         if comments is None or comments[2] is None:
             return
+
+        # 値に含める改行は残し、コメント側に重なった区切り用の改行だけを調整する。
         token = comments[2]
         trimmed = token.value.lstrip("\r\n")
         if trimmed.strip():
@@ -103,7 +115,12 @@ class YamlSerializer:
         else:
             comments[2] = None
 
-    def _merge_document(self, destination: dict[str, Any], source: dict[str, Any], *, copy_comments: bool):
+    def _merge_document(self,
+        destination: dict[str, Any],
+        source: dict[str, Any],
+        *,
+        copy_comments: bool,
+    ):
         """ マッピングを再帰的に重ね、配列と単一値は全体を置き換える。
         """
         destination_node: Any = destination
@@ -122,7 +139,9 @@ class YamlSerializer:
                 if not isinstance(existing_value, dict):
                     destination[field_name] = CommentedMap()
                 self._merge_document(
-                    destination[field_name], cast(dict[str, Any], field_value), copy_comments=copy_comments,
+                    destination[field_name],
+                    cast(dict[str, Any], field_value),
+                    copy_comments=copy_comments,
                 )
             else:
                 self._trim_block_scalar_padding(destination_node, field_name, field_value)
@@ -131,23 +150,32 @@ class YamlSerializer:
             if copy_comments and field_name in source_node.ca.items:
                 destination_node.ca.items[field_name] = deepcopy(source_node.ca.items[field_name])
 
-    def dumps(
-        self, value: ModelValue, model_binding: ModelBinding[ModelValue], *,
-        existing_text: str | None = None, template_text: str | None = None,
+    def dumps(self,
+        value: ModelValue,
+        model_binding: ModelBinding[ModelValue],
+        *,
+        existing_text: str | None = None,
+        template_text: str | None = None,
     ) -> str:
         """ テンプレート・既存文書・モデル値を重ね、未指定の既存項目も残す。
         """
         return self._dump_document(value, model_binding, existing_text, template_text, exact_fields=False)
 
-    def dumps_exact(
-        self, value: ModelValue, model_binding: ModelBinding[ModelValue], *,
-        existing_text: str | None = None, template_text: str | None = None,
+    def dumps_exact(self,
+        value: ModelValue,
+        model_binding: ModelBinding[ModelValue],
+        *,
+        existing_text: str | None = None,
+        template_text: str | None = None,
     ) -> str:
         """ 出力項目はモデル値に限定し、存続するキーの配置・コメントを再利用する。
         """
         return self._dump_document(value, model_binding, existing_text, template_text, exact_fields=True)
 
-    def _keep_output_fields(self, document: dict[str, Any], values: dict[str, Any]):
+    def _keep_output_fields(self,
+        document: dict[str, Any],
+        values: dict[str, Any],
+    ):
         """ 全階層で廃止キーを除く。テンプレートの既定値からも復活させない。
         """
         for key in list(document):
@@ -160,7 +188,9 @@ class YamlSerializer:
                 document[key] = child
                 self._keep_output_fields(document[key], values[key])
 
-    def _ends_with_block_scalar(self, value: object) -> bool:
+    def _ends_with_block_scalar(self,
+        value: object,
+    ) -> bool:
         """ ブロック文字列末尾の空行は値の一部なので、項目間の区切りと混同しない。
         """
         if isinstance(value, dict):
@@ -171,8 +201,10 @@ class YamlSerializer:
             return bool(items) and self._ends_with_block_scalar(items[-1])
         return getattr(value, "style", None) in ("|", ">")
 
-    def _mapping_prefixes(
-        self, document: dict[str, Any], lines: list[str], parent: tuple[str, ...] = (),
+    def _mapping_prefixes(self,
+        document: dict[str, Any],
+        lines: list[str],
+        parent: tuple[str, ...] = (),
     ) -> dict[tuple[str, ...], tuple[int, list[str]]]:
         """ キー直前の空行と独立したコメントを、モデルの値から分けて記録する。
         """
@@ -181,6 +213,8 @@ class YamlSerializer:
             return {}
         prefixes: dict[tuple[str, ...], tuple[int, list[str]]] = {}
         previous: object = None
+
+        # キーの直前を元テキストの行位置からたどり、空行・独立コメントをキーのパスに対応付ける。
         for key, value in document.items():
             path = (*parent, key)
             location = node.lc.key(key)
@@ -199,7 +233,10 @@ class YamlSerializer:
             previous = cast(object, value)
         return prefixes
 
-    def _restore_mapping_prefixes(self, text: str, desired: dict[tuple[str, ...], list[str]]) -> str:
+    def _restore_mapping_prefixes(self,
+        text: str,
+        desired: dict[tuple[str, ...], list[str]],
+    ) -> str:
         """ 配列置換で失う節の区切りを戻す。文字列と配列要素内の配置には触れない。
         """
         if not desired:
@@ -229,9 +266,13 @@ class YamlSerializer:
             lines[start:end] = replacement
         return "".join(lines)
 
-    def _dump_document(
-        self, value: ModelValue, model_binding: ModelBinding[ModelValue],
-        existing_text: str | None, template_text: str | None, *, exact_fields: bool,
+    def _dump_document(self,
+        value: ModelValue,
+        model_binding: ModelBinding[ModelValue],
+        existing_text: str | None,
+        template_text: str | None,
+        *,
+        exact_fields: bool,
     ) -> str:
         # まず書式の土台を作る。既存文書のコメントをテンプレートより優先する。
         document = self._load_document(template_text or "")
@@ -243,10 +284,12 @@ class YamlSerializer:
         # 保存先の既存文書があれば、テンプレートへ値とコメントを重ねる。
         if existing_text is not None:
             existing = self._load_document(existing_text)
-            prefixes.update({
-                path: prefix for path, (_, prefix) in self._mapping_prefixes(existing, existing_text.splitlines(keepends=True)).items()
-                if prefix and not (path == (next(iter(existing), None),) and path[0] in self._dump_options.footer_fields)
-            })
+            prefixes.update(
+                {
+                    path: prefix for path, (_, prefix) in self._mapping_prefixes(existing, existing_text.splitlines(keepends=True)).items()
+                    if prefix and not (path == (next(iter(existing), None),) and path[0] in self._dump_options.footer_fields)
+                },
+            )
             self._merge_document(document, existing, copy_comments=True)
 
         # 書式を保持する編集用ノードと、保存したいモデル値を分けて扱う。
@@ -279,7 +322,10 @@ class YamlSerializer:
         # 空行は配列の末尾要素に保持される場合があるため、値の置換後に区切りを戻す。
         return self._restore_mapping_prefixes(output.getvalue(), prefixes)
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> ModelValue:
         """ YAMLの値から、指定型のモデルまたは通常のdictを復元する。
         """
         document = self._load_document(serialized_text)

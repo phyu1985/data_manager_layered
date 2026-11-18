@@ -14,7 +14,10 @@ from Domain.models import AnalysisPresets
 from Domain.results import AnalysisResult
 
 
-def apply_analysis_result(presets: AnalysisPresets, result: AnalysisResult):
+def apply_analysis_result(
+    presets: AnalysisPresets,
+    result: AnalysisResult,
+):
     """ 計算時と同じ入力にだけ、解析で決めた並び順を反映する。保存は別操作。
     """
     # 計算時の入力と照合し、待ち時間中の編集へ古い結果を上書きしない。
@@ -50,7 +53,11 @@ class AnalysisWorkspace:
     edit()で渡したPresetsだけを保存対象とし、別画面の値の誤保存を防ぐ。
     """
 
-    def __init__(self, directory: Path, *, layout: AnalysisLayout | None = None):
+    def __init__(self,
+        directory: Path,
+        *,
+        layout: AnalysisLayout | None = None,
+    ):
         """ 解析フォルダと保存担当を固定する。ここでは編集を開始しない。
         """
         self._directory = directory.resolve()
@@ -68,7 +75,10 @@ class AnalysisWorkspace:
         return self._files.exists()
 
     @contextmanager
-    def edit(self, *, force: bool = False) -> Generator[AnalysisPresets, None, None]:
+    def edit(self,
+        *,
+        force: bool = False,
+    ) -> Generator[AnalysisPresets, None, None]:
         """ 読取前に編集権を取り、終了まで同じ権利を保持する。
         """
         if self._edit is not None:
@@ -87,7 +97,9 @@ class AnalysisWorkspace:
                 # 例外時も編集を閉じる。共有の所有者情報の解放はsessionへ委譲する。
                 self._edit = None
 
-    def _require_edit(self, presets: AnalysisPresets) -> AnalysisDocument:
+    def _require_edit(self,
+        presets: AnalysisPresets,
+    ) -> AnalysisDocument:
         """ 現在の編集で取得したPresetsだけを保存対象として認める。
         """
         # 保存要求が、現在の編集で渡したPresetsと同じスレッドから来たか確認する。
@@ -98,7 +110,11 @@ class AnalysisWorkspace:
         state.session.check()
         return state.document
 
-    def save_settings(self, presets: AnalysisPresets, *, overwrite: bool = False):
+    def save_settings(self,
+        presets: AnalysisPresets,
+        *,
+        overwrite: bool = False,
+    ):
         """ 編集中の設定だけを現在版で保存する。別出力はexport_settingsで明示する。
         """
         # 編集対象の一致と権利を確認してから、設定ファイルだけを更新する。
@@ -106,35 +122,53 @@ class AnalysisWorkspace:
         document = self._require_edit(presets)
         self._files.save_settings(presets, document.retained_values, overwrite=overwrite)
 
-    def export_settings(
-        self, path: str | Path, presets: AnalysisPresets, *, target_version: int | None = None,
+    def export_settings(self,
+        path: str | Path,
+        presets: AnalysisPresets,
+        *,
+        target_version: int | None = None,
         overwrite: bool = False,
     ):
         """ 現在の編集値を別ファイルへ出力する。元の一式は更新しない。
         """
         document = self._require_edit(presets)
         self._files.export_settings(
-            path, presets, document.retained_values, target_version=target_version, overwrite=overwrite,
+            path,
+            presets,
+            document.retained_values,
+            target_version=target_version,
+            overwrite=overwrite,
         )
 
-    def save_measurements(self, presets: AnalysisPresets, *, overwrite: bool = False):
+    def save_measurements(self,
+        presets: AnalysisPresets,
+        *,
+        overwrite: bool = False,
+    ):
         """ 編集中の測定行だけを保存する。
         """
         self._require_edit(presets)
         self._files.save_measurements(presets, overwrite=overwrite)
 
     @contextmanager
-    def _write_guard(self, path: Path) -> Generator[None, None, None]:
+    def _write_guard(self,
+        path: Path,
+    ) -> Generator[None, None, None]:
         """ 書出し完了後の置換直前にも編集権を確認する。失効後の保存を通さない。
         """
         state = self._edit
         if state is None or state.thread_id != get_ident():
             raise RuntimeError("有効な編集セッションが必要です")
 
+        # 実際の置換が終わるまで編集権の確認を保護し、確認直後の強制引継ぎによる書込みも防ぐ。
         with state.session.commit_guard(path):
             yield
 
-    def save_initial(self, presets: AnalysisPresets, *, retained_values: dict[str, Any] | None = None):
+    def save_initial(self,
+        presets: AnalysisPresets,
+        *,
+        retained_values: dict[str, Any] | None = None,
+    ):
         """ 初回保存にも同じ編集権と保存時検証を適用する。
         """
         if self._edit is not None:
@@ -149,7 +183,10 @@ class AnalysisWorkspace:
                 self._edit = None
 
     @contextmanager
-    def saved_snapshot(self, *, presets: AnalysisPresets | None = None) -> Generator[AnalysisPresets, None, None]:
+    def saved_snapshot(self,
+        *,
+        presets: AnalysisPresets | None = None,
+    ) -> Generator[AnalysisPresets, None, None]:
         """ 保存済みの値を編集権の確認後に渡す。外部更新との一括確定は行わない。
         """
         if presets is not None:

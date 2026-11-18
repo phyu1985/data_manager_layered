@@ -65,6 +65,7 @@ class LockCleanupReport(BaseModel):
 def cleanup_lock_files(paths: Sequence[Path]) -> LockCleanupReport:
     """ 明示された既存ガードだけを清掃する。データの走査やPIDによる判定は行わない。
     """
+    # 候補ごとに清掃結果を集め、使用中・対象外・削除失敗を残った理由として返す。
     removed: list[Path] = []
     remaining: list[LockCleanupIssue] = []
     for path in dict.fromkeys(paths):
@@ -88,8 +89,12 @@ def _cleanup_lock_file(path: Path) -> tuple[bool, LockCleanupIssue | None]:
 
         # r+bはファイルを新規作成・切詰めしない。使用中の取得者のJSONにも触れない。
         lock = portalocker.Lock(
-            str(path), mode="r+b", timeout=0, fail_when_locked=True,
-            flags=portalocker.LOCK_EX | portalocker.LOCK_NB, raise_on_release_error=True,
+            str(path),
+            mode="r+b",
+            timeout=0,
+            fail_when_locked=True,
+            flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
+            raise_on_release_error=True,
         )
         try:
             stream = lock.acquire()
@@ -139,7 +144,10 @@ def validate_lock_timeout(timeout_seconds: float):
         raise ConfigurationError("lock_timeout_secondsは有限の0以上の値を指定してください")
 
 
-def resolve_file_path(base_directory: Path, path: str | Path) -> Path:
+def resolve_file_path(
+    base_directory: Path,
+    path: str | Path,
+) -> Path:
     """ 入力パスを実際の保存先へ揃え、パス表記の違いでロックが分かれるのを防ぐ。
     """
     candidate_path = Path(path)
@@ -154,22 +162,34 @@ def resolve_file_path(base_directory: Path, path: str | Path) -> Path:
 
 @contextmanager
 def temporary_lock(
-    path: Path, *, timeout_seconds: float, resources: Sequence[str], purpose: str,
+    path: Path,
+    *,
+    timeout_seconds: float,
+    resources: Sequence[str],
+    purpose: str,
 ) -> Generator[LockInfo, None, None]:
     """ 取得者の情報をガードへ記録し、待機者との競合と解放時の削除を管理する。
     """
     validate_lock_timeout(timeout_seconds)
     # 取得失敗時に他者のガードを消さず、待機中に削除・再作成された対象も再確認する。
     lock = portalocker.TemporaryFileLock(
-        str(path), timeout=timeout_seconds, fail_when_locked=False,
-        flags=portalocker.LOCK_EX | portalocker.LOCK_NB, raise_on_release_error=True,
+        str(path),
+        timeout=timeout_seconds,
+        fail_when_locked=False,
+        flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
+        raise_on_release_error=True,
     )
     stream = cast(TextIOWrapper, lock.acquire())
     try:
         # 取得できた処理だけが記録を更新する。記録に失敗した場合もfinallyで解放する。
         info = LockInfo(
-            acquired_at=datetime.now(timezone.utc), user=getpass.getuser(), host=socket.gethostname(),
-            process_id=os.getpid(), lock_id=uuid4().hex, resources=tuple(sorted(set(resources))), purpose=purpose,
+            acquired_at=datetime.now(timezone.utc),
+            user=getpass.getuser(),
+            host=socket.gethostname(),
+            process_id=os.getpid(),
+            lock_id=uuid4().hex,
+            resources=tuple(sorted(set(resources))),
+            purpose=purpose,
         )
         stream.reconfigure(encoding="utf-8", newline="\n")
         stream.seek(0)
@@ -190,7 +210,11 @@ def temporary_lock(
 
 @contextmanager
 def lock_file(
-    path: Path, *, timeout_seconds: float, read_only: bool = False, purpose: str = "save",
+    path: Path,
+    *,
+    timeout_seconds: float,
+    read_only: bool = False,
+    purpose: str = "save",
 ) -> Generator[None, None, None]:
     """ 保存領域の排他を共有し、領域外の読取りでは入力側に管理ファイルを作らない。
     """
@@ -209,8 +233,11 @@ def lock_file(
         # 単独の入力は実ファイルを共有ロックする。存在しない親も作成しない。
         # JSONLの直接追記側も実ファイルを排他ロックし、途中のレコードを読ませない。
         with portalocker.Lock(
-            str(path), mode="rb", timeout=timeout_seconds,
-            flags=portalocker.LOCK_SH | portalocker.LOCK_NB, raise_on_release_error=True,
+            str(path),
+            mode="rb",
+            timeout=timeout_seconds,
+            flags=portalocker.LOCK_SH | portalocker.LOCK_NB,
+            raise_on_release_error=True,
         ):
             yield
         return
@@ -218,14 +245,21 @@ def lock_file(
     # 単独保存は処理中だけ隣にガードを置き、隠し管理フォルダを増やさない。
     path.parent.mkdir(parents=True, exist_ok=True)
     with temporary_lock(
-        path.with_name(path.name + ".lock"), timeout_seconds=timeout_seconds,
-        resources=(str(path.resolve()),), purpose=purpose,
+        path.with_name(path.name + ".lock"),
+        timeout_seconds=timeout_seconds,
+        resources=(str(path.resolve()),),
+        purpose=purpose,
     ):
         yield
 
 
 @contextmanager
-def lock_directory(directory: Path, *, timeout_seconds: float = 0, force: bool = False) -> Generator[Path, None, None]:
+def lock_directory(
+    directory: Path,
+    *,
+    timeout_seconds: float = 0,
+    force: bool = False,
+) -> Generator[Path, None, None]:
     """ フォルダ単位の編集権の互換入口。保存時検証が必要ならStorage.editを使う。
 
     異常終了で残る所有者情報は自動破棄せず、force=Trueで明示的に引き継ぐ。
@@ -237,6 +271,8 @@ def lock_directory(directory: Path, *, timeout_seconds: float = 0, force: bool =
     validate_lock_timeout(timeout_seconds)
     storage = Storage.discover(resolved_directory)
     deadline = time.monotonic() + timeout_seconds
+
+    # 編集権が取れなければ期限まで再試行し、取得した権利は呼出側のwithが終わるまで保持する。
     with ExitStack() as stack:
         while True:
             try:
@@ -251,7 +287,10 @@ def lock_directory(directory: Path, *, timeout_seconds: float = 0, force: bool =
 
 
 def write_file_atomically(
-    path: Path, content: bytes | Callable[[BinaryIO], None], *, commit_guard: CommitGuard | None = None,
+    path: Path,
+    content: bytes | Callable[[BinaryIO], None],
+    *,
+    commit_guard: CommitGuard | None = None,
 ):
     """ バイト列または書込処理を一時ファイルへ適用し、保存先を原子的に置き換える。
 

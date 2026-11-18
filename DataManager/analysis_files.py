@@ -28,9 +28,12 @@ class AnalysisFiles:
     呼出元が編集権を取得し、保存時の権限検証をcommit_guardで渡す。
     """
 
-    def __init__(
-        self, directory: Path, *, layout: AnalysisLayout | None = None,
-        commit_guard: CommitGuard | None = None, read_only: bool = False,
+    def __init__(self,
+        directory: Path,
+        *,
+        layout: AnalysisLayout | None = None,
+        commit_guard: CommitGuard | None = None,
+        read_only: bool = False,
     ):
         """ 保存構成を固定し、必要なRepositoryだけを保持する。
         """
@@ -41,7 +44,9 @@ class AnalysisFiles:
 
         # ファイル名や形式の違いは構築時に決め、通常の読み書きには分岐を持ち込まない。
         self._settings, self._measurements = create_analysis_repositories(
-            self._directory, self._layout, commit_guard=commit_guard,
+            self._directory,
+            self._layout,
+            commit_guard=commit_guard,
         )
 
     def _require_writable(self):
@@ -50,7 +55,9 @@ class AnalysisFiles:
         if self._read_only:
             raise PermissionError("読取専用で開いた解析フォルダです。別の保存先を作成してください")
 
-    def _path(self, name: str) -> Path:
+    def _path(self,
+        name: str,
+    ) -> Path:
         """ 配置を実際のパスへ解決し、リンク経由の保存先外参照も拒否する。
         """
         path = resolve_file_path(self._directory, name)
@@ -66,11 +73,17 @@ class AnalysisFiles:
         return self.exists_at(self._directory, layout=self._layout)
 
     @classmethod
-    def exists_at(cls, directory: Path, *, layout: AnalysisLayout | None = None) -> bool:
+    def exists_at(cls,
+        directory: Path,
+        *,
+        layout: AnalysisLayout | None = None,
+    ) -> bool:
         """ 候補列挙は編集権やRepositoryを構成せず、保存一式の有無だけを見る。
         """
         selected = layout or AnalysisLayout()
         root = directory.resolve()
+
+        # 候補の列挙ではファイルを開かず、一式の配置と保存領域内に収まることだけを確かめる。
         paths = [(root / name).resolve() for name in selected.files]
         return all(path.is_relative_to(root) and path.is_file() for path in paths)
 
@@ -84,14 +97,19 @@ class AnalysisFiles:
 
         # どの設定値を解析で使うかをここで列挙し、各解析メソッドへ分散させない。
         presets = AnalysisPresets(
-            threshold=settings.threshold, gain=settings.gain, measurements=measurements,
+            threshold=settings.threshold,
+            gain=settings.gain,
+            measurements=measurements,
             generate_output=settings.generate_output,
         )
         # 処理用の値と、保存時に引き継ぐ維持項目を一組にして返す。
         return AnalysisDocument(presets=presets, retained_values=dict(document.retained_values))
 
     @staticmethod
-    def _settings_document(presets: AnalysisPresets, retained_values: dict[str, Any]) -> SettingsDocument:
+    def _settings_document(
+        presets: AnalysisPresets,
+        retained_values: dict[str, Any],
+    ) -> SettingsDocument:
         """ 処理用Presetsから保存する設定だけを明示し、対応付けを一か所へ置く。
         """
         # 同名の業務項目だけを取り出す。Presets全体の配列や表を辞書化しない。
@@ -100,17 +118,28 @@ class AnalysisFiles:
             retained_values=dict(retained_values),
         )
 
-    def save_settings(self, presets: AnalysisPresets, retained_values: dict[str, Any], *, overwrite: bool = False):
+    def save_settings(self,
+        presets: AnalysisPresets,
+        retained_values: dict[str, Any],
+        *,
+        overwrite: bool = False,
+    ):
         """ 現在版の設定を通常の保存先へ保存する。
         """
         self._require_writable()
         self._settings.save(
-            self._path(self._layout.settings), self._settings_document(presets, retained_values), overwrite=overwrite,
+            self._path(self._layout.settings),
+            self._settings_document(presets, retained_values),
+            overwrite=overwrite,
         )
 
-    def export_settings(
-        self, path: str | Path, presets: AnalysisPresets, retained_values: dict[str, Any], *,
-        target_version: int | None = None, overwrite: bool = False,
+    def export_settings(self,
+        path: str | Path,
+        presets: AnalysisPresets,
+        retained_values: dict[str, Any],
+        *,
+        target_version: int | None = None,
+        overwrite: bool = False,
     ):
         """ 別の保存先へ出力する。現在の設定ファイルを旧版で置換しない。
         """
@@ -118,17 +147,28 @@ class AnalysisFiles:
         target = resolve_file_path(self._directory, path)
         if target == self._path(self._layout.settings):
             raise ValueError("別出力には通常のsettings.yamlと異なる保存先を指定してください")
+
+        # 通常の保存先を保ったまま、指定した版へ変換して別ファイルに出力する。
         self._settings.for_version(target_version).save(
-            target, self._settings_document(presets, retained_values), overwrite=overwrite,
+            target,
+            self._settings_document(presets, retained_values),
+            overwrite=overwrite,
         )
 
-    def save_measurements(self, presets: AnalysisPresets, *, overwrite: bool = False):
+    def save_measurements(self,
+        presets: AnalysisPresets,
+        *,
+        overwrite: bool = False,
+    ):
         """ 測定行だけを書き換え、変更していない設定ファイルに触れない。
         """
         self._require_writable()
         self._measurements.save(self._path(self._layout.measurements), presets.measurements, overwrite=overwrite)
 
-    def save_initial(self, presets: AnalysisPresets, retained_values: dict[str, Any]):
+    def save_initial(self,
+        presets: AnalysisPresets,
+        retained_values: dict[str, Any],
+    ):
         """ 初回一式を保存し、失敗時は今回の新規データだけを削除する。
         """
         self._require_writable()
@@ -151,7 +191,9 @@ class AnalysisFiles:
                 raise BaseExceptionGroup("初回保存と後始末に失敗しました", [error, *cleanup_errors]) from None
             raise
 
-    def _remove_new_files(self, paths: list[Path]) -> list[Exception]:
+    def _remove_new_files(self,
+        paths: list[Path],
+    ) -> list[Exception]:
         """ データファイルだけを片付け、削除失敗も呼出元へ報告する。
         """
         errors: list[Exception] = []
@@ -172,9 +214,14 @@ class AnalysisFiles:
         return errors
 
 
-def open_analysis_folder(directory: Path, *, layout: AnalysisLayout | None = None) -> AnalysisFiles:
+def open_analysis_folder(
+    directory: Path,
+    *,
+    layout: AnalysisLayout | None = None,
+) -> AnalysisFiles:
     """ 旧フォルダを移行元として読み取り専用で開く。配置を内容から推測しない。
     """
+    # 旧フォルダは移行元として開き、以降の保存操作を読取専用のFilesで拒否する。
     files = AnalysisFiles(directory, layout=layout, read_only=True)
     if not files.exists():
         raise FileNotFoundError(f"指定した配置の解析ファイルが揃っていません: {directory}")
@@ -182,7 +229,10 @@ def open_analysis_folder(directory: Path, *, layout: AnalysisLayout | None = Non
 
 
 def create_analysis_folder(
-    directory: Path, *, layout: AnalysisLayout | None = None, commit_guard: CommitGuard | None = None,
+    directory: Path,
+    *,
+    layout: AnalysisLayout | None = None,
+    commit_guard: CommitGuard | None = None,
 ) -> AnalysisFiles:
     """ まだ存在しない保存先の構成を作る。実ファイルはsave_initialで一式保存する。
     """

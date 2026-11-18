@@ -11,12 +11,21 @@ class ReportRepository:
     """ 共通明細をCSV / JSONLへ出し、Excelは既存帳票処理へ委譲する。
     """
 
-    def __init__(self, directory: Path, *, excel_writer: Callable[[Sequence[ReportRow]], bytes] | None = None):
+    def __init__(self,
+        directory: Path,
+        *,
+        excel_writer: Callable[[Sequence[ReportRow]], bytes] | None = None,
+    ):
         self._directory = directory.resolve()
         self._rows_repository = RowsRepository(model=ReportRow, base_directory=directory)
         self._excel_writer = excel_writer
 
-    def save(self, path: str | Path, rows: Sequence[ReportRow], *, overwrite: bool = False):
+    def save(self,
+        path: str | Path,
+        rows: Sequence[ReportRow],
+        *,
+        overwrite: bool = False,
+    ):
         """ 同じ明細を形式別の出力先へ渡す。対応しない形式は保存前に拒否する。
         """
         destination = resolve_file_path(self._directory, path)
@@ -29,6 +38,7 @@ class ReportRepository:
         if destination.suffix.lower() != ".xlsx":
             raise ValueError("この帳票の対応形式はCSV / JSONL / Excelです")
 
+        # Excel出力だけを必要時に用意する。明細の組立てとWorkbookの描画は別の担当へ分ける。
         writer = self._excel_writer
         if writer is None:
             # Excelが必要なときだけ同じレイヤ内の実装を読む。独立したreportingの登録は不要。

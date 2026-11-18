@@ -18,7 +18,8 @@ def analyze_readings(presets: AnalysisPresets) -> AnalysisResult:
     # 編集中の代入値も検証する。計算に不要な項目やモデル全体は複製しない。
     threshold = _threshold_adapter.validate_python(presets.threshold, strict=True)
     source = _measurements_adapter.validate_python(
-        tuple((row.measurement_id, row.value) for row in presets.measurements), strict=True,
+        tuple((row.measurement_id, row.value) for row in presets.measurements),
+        strict=True,
     )
     if not source:
         raise ValueError("解析には一つ以上の測定値が必要です")

@@ -16,7 +16,11 @@ from UseCase.external_updates import ExternalUpdater
 from DataManager.summary import create_summary_writer
 
 
-def run(output_directory: Path, *, include_excel: bool = False):
+def run(
+    output_directory: Path,
+    *,
+    include_excel: bool = False,
+):
     """ 実ファイルを残し、各段階の保存内容を読んで確認できるようにする。
     """
     # 例の再実行で以前の結果を壊さない。利用者が新しい保存先を選ぶ。
@@ -24,20 +28,29 @@ def run(output_directory: Path, *, include_excel: bool = False):
     if Storage.find(output_directory) is None:
         Storage.initialize(output_directory)
     source_repository = ObjectRepository[dict[str, Any]](model=dict, base_directory=output_directory)
-    source_repository.save("legacy.json", {
-        "version": 2, "threashold": 100,
-        "operator_note": "以前は使用していたので維持", "draft_flag": "未使用なので廃止",
-    })
+    source_repository.save(
+        "legacy.json",
+        {
+            "version": 2,
+            "threashold": 100,
+            "operator_note": "以前は使用していたので維持",
+            "draft_flag": "未使用なので廃止",
+        },
+    )
 
     analysis = AnalysisWorkspace(output_directory / "analysis")
     processing, retained_values = load_processing_presets(
-        (output_directory / "legacy.json").resolve(), [80, 120, 150],
+        (output_directory / "legacy.json").resolve(),
+        [80, 120, 150],
     )
     presets = process_data(processing)
     analysis.save_initial(presets, retained_values=retained_values)
-    external_updates = ExternalUpdater(analysis, targets={
-        "summary": create_summary_writer(output_directory / "latest_status"),
-    })
+    external_updates = ExternalUpdater(
+        analysis,
+        targets={
+            "summary": create_summary_writer(output_directory / "latest_status"),
+        },
+    )
     initial_update = external_updates.refresh()
     if initial_update.failures:
         print("解析データは保存済みです。外部情報の更新に失敗しました。")
@@ -64,7 +77,8 @@ def run(output_directory: Path, *, include_excel: bool = False):
         from DataManager.Excel.adapter import build_voltage_excel
 
     report_repository = ReportRepository(
-        output_directory / "reports", excel_writer=build_voltage_excel if include_excel else None,
+        output_directory / "reports",
+        excel_writer=build_voltage_excel if include_excel else None,
     )
     reports = FileWriter(repository=report_repository, path="summary.csv")
     reports.save(rows)

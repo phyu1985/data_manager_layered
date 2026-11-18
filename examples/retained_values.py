@@ -22,7 +22,8 @@ def sample_object_repository(directory: Path):
     """ モデル内の維持項目をYAMLへ出力し、編集後も保持されることを確認する。
     """
     repository = ObjectRepository(
-        model=SavedSettings, base_directory=directory,
+        model=SavedSettings,
+        base_directory=directory,
         serializers_by_extension={
             ".yaml": YamlSerializer(dump_options=YamlDumpOptions(footer_fields=("retained_values",))),
         },
@@ -46,9 +47,15 @@ def sample_versioned_object_repository(directory: Path):
     """ 旧版の値を維持項目へ移し、最新版では独立領域、旧版では元のキーへ戻す。
     """
     raw = ObjectRepository(model=dict, base_directory=directory)
-    raw.save("source_v2.json", {
-        "version": 2, "threashold": 10, "operator_note": "keep this note", "draft_flag": "discard",
-    })
+    raw.save(
+        "source_v2.json",
+        {
+            "version": 2,
+            "threashold": 10,
+            "operator_note": "keep this note",
+            "draft_flag": "discard",
+        },
+    )
     original = (directory / "source_v2.json").read_bytes()
     repository = create_settings_repository(directory)
     document = repository.load("source_v2.json")

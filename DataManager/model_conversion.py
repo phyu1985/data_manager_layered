@@ -19,7 +19,9 @@ class ModelBinding(Generic[ModelValue]):
     混在モデルの型判別はSerializerが担当し、選択したクラスを復元時に渡す。
     """
 
-    def __init__(self, model: type[ModelValue] | tuple[type[ModelValue], ...]):
+    def __init__(self,
+        model: type[ModelValue] | tuple[type[ModelValue], ...],
+    ):
         """ 保存・復元に使えるモデル型を検証し、保持する。
         """
         # 単一指定もタプルへ揃え、以降の型確認とSerializerからの参照を共通化する。
@@ -67,7 +69,11 @@ class ModelBinding(Generic[ModelValue]):
         """
         return self._data_mode
 
-    def to_dict(self, value: ModelValue, *, by_alias: bool) -> dict[str, Any]:
+    def to_dict(self,
+        value: ModelValue,
+        *,
+        by_alias: bool,
+    ) -> dict[str, Any]:
         """ 保存対象の型を確認し、形式別Serializerが使える辞書へ変換する。
         """
         # 派生型を親型として保存すると型情報が失われるため、指定された具体型だけを許可する。
@@ -82,7 +88,10 @@ class ModelBinding(Generic[ModelValue]):
 
         return dict(value)
 
-    def _validate_keys_and_cycles(self, value: object, ancestor_ids: set[int]):
+    def _validate_keys_and_cycles(self,
+        value: object,
+        ancestor_ids: set[int],
+    ):
         """ 辞書のキーを全階層で確認し、循環参照を拒否する。
         """
         if not isinstance(value, (dict, list, tuple)):
@@ -107,7 +116,10 @@ class ModelBinding(Generic[ModelValue]):
             # 同じ子を別の場所で共有するだけなら循環ではない。現在の経路からだけ取り除く。
             ancestor_ids.remove(id(container))
 
-    def restore_value(self, data: dict[str, Any], model_class: type[ModelValue] | None = None) -> ModelValue:
+    def restore_value(self,
+        data: dict[str, Any],
+        model_class: type[ModelValue] | None = None,
+    ) -> ModelValue:
         """ 辞書から、指定された型のモデルまたはdictを復元する。
 
         単一型は復元先を省略できる。混在時は選択済みのクラスを渡す。
@@ -121,7 +133,7 @@ class ModelBinding(Generic[ModelValue]):
             raise SerializationError("指定されていない復元先です")
 
         if selected_model_class is dict:
-            # dictモードはモデルを生成せず、呼出元と独立した辞書を返す。
+            # 外側のdictだけを新しくする。子のlist/dictを分離する場合は呼出側で明示する。
             return cast(ModelValue, dict(data))
 
         if issubclass(selected_model_class, BaseModel):

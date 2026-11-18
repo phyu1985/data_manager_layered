@@ -13,7 +13,10 @@
 - 戻り値がNoneの関数・メソッドには、`-> None`を付けない。`__init__`にも付けない。
 - 値を返す関数の戻り値注釈は残す。GeneratorやNoReturnの注釈はNoneを返す関数とは区別する。
 - メソッド内は、入力確認・準備・変換・入出力など、意味のまとまりの間に空行を入れる。
-- 改行は文字数合わせではなく、引数・条件・データ構造のまとまりで判断する。短い宣言や単純な呼出の過剰な折り返しは避ける。
+- 改行は文字数合わせではなく、引数・条件・データ構造のまとまりで判断する。短い単純な呼出の過剰な折り返しは避ける。
+- 複数行の辞書・一覧・タプル・呼出引数は、同じ階層の要素を1行に1個ずつ置く。入れ子の開始と終了もインデントで追える形にする。
+- 複数の引数を持つ関数・メソッド定義は1行に1引数とする。self / clsはdefの先頭行へ残し、それ以降の引数、キーワード専用を示す*、位置専用を示す/はそれぞれ独立した行へ置く。
+- 文字列内のサンプルデータと比較用のコメント化コードは、書式調整で値や記録を変えない。
 - クラスのdocstringでは、何を実現する役割か、どこまでを担当して他のクラスへ何を委譲するかを説明する。
 - メソッドのdocstringは目的・入出力・重要な前提を簡潔に記し、実装手順の長い説明を詰め込まない。
 - 処理順や分岐の理由、排他範囲、データ保護、型判別の意図は、該当コードの近くのコメントで説明する。
@@ -24,7 +27,13 @@
 ## 検証
 
 変更後は、専用仮想環境のpytestとPyrightで既存の動作・型推論を確認する。
-`typecheck/negative.py`と`typecheck/services_negative.py`は誤った入力型の検出用であり、それぞれ3件のreportArgumentTypeが期待結果。
+負の型テストはreportArgumentTypeだけが下記件数出ることを期待する。通常のPyright対象とは分け、tools/check_negative_types.pyで確認する。
+
+| typecheck内のファイル | 期待件数 |
+|---|---|
+| negative.py / services_negative.py | 各3 |
+| versioning_negative.py / analysis_negative.py / documents_negative.py | 各2 |
+
 スタイル変更だけのために、実装をなぞるユニットテストは追加しない。
 
 ## 設計と可読性
@@ -34,8 +43,6 @@
 - モデル・版変換・保存・編集ライフサイクル・帳票・外部反映を、それぞれの変更理由に応じて分ける。
 - 仕様が違う処理の小さな重複まで機械的に共通化せず、同じ規則の重複を優先して除く。
 
-`typecheck/versioning_negative.py`と`typecheck/analysis_negative.py`は、それぞれ2件のreportArgumentTypeが期待結果。通常のPyright対象には含めず、個別に確認する。
-
 ## 配置と依存方向
 
 - 自作パッケージのインストール、src、sys.pathやPYTHONPATHの変更を導入しない。ルートmain.pyまたはpython -mで起動する。
@@ -43,8 +50,6 @@
 - Domainはファイルを開かない。画面とprintはView、例の表示はexamplesへ置く。
 - referenceは過去資料の保管であり、現実装・通常テスト・型チェックの対象にしない。
 - requirementsは外部依存だけを管理する。検証はルートREADMEのコマンドを使う。
-
-`typecheck/documents_negative.py`は2件のreportArgumentTypeが期待結果。CSV・JSONLの利用者メタはRowsDocument / load_document / save_documentで扱い、JSONLの型照合メタと混ぜない。
 
 ## 今回の合意
 
@@ -55,6 +60,8 @@
 - 今回は新規テストケースを増やさず、既存ケースの仕様変更分と実行例で確認する。実SMB・Linux接続は別途確認事項。
 
 ## 名前とI/F
+
+- CSV・JSONLの利用者メタはRowsDocument / load_document / save_documentで扱い、JSONLの型照合メタと混ぜない。
 
 - 新規の入出力はRepositoryのload(path)/save(path,value)を使い、AnalysisFilesが配置と対象別保存をまとめる。FileService / FileReader / FileWriterは既存コードの互換用に残し、本体の経路へ重ねない。
 - 版変換の有無をServiceの呼び方へ漏らさず、Versioned…Repositoryへ委譲する。

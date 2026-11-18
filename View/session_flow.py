@@ -7,7 +7,10 @@ from UseCase.login import LoginUseCase, list_users
 from UseCase.preparation import PreparationEditor, analyze, process
 
 
-def login_screen(context: AppContext, user_id: str):
+def login_screen(
+    context: AppContext,
+    user_id: str,
+):
     """ 一覧を表示して利用者を確定する。UseCaseはこの操作中だけ保持する。
     """
     # 起動設定のパスから利用者一覧を読み、画面に選択候補を表示する。
@@ -19,7 +22,12 @@ def login_screen(context: AppContext, user_id: str):
     print("利用者確定:", context.login.user.name)
 
 
-def run(context: AppContext, directory: Path, *, user_id: str = "yamada"):
+def run(
+    context: AppContext,
+    directory: Path,
+    *,
+    user_id: str = "yamada",
+):
     """ Sessionを画面間で引き継ぎ、作業終了時にだけ解放する。
     """
     # 最初にログイン画面の操作を行い、その結果をAppContextへ残す。
@@ -37,20 +45,24 @@ def run(context: AppContext, directory: Path, *, user_id: str = "yamada"):
             # 加工画面：UseCaseがPresetsを作って処理し、結果をSessionへ反映する。
             # この例では加工完了後の保存操作を明示的に呼び、保存したファイル名を表示する。
             process(session)
-            print("加工後の保存:", editor.save(session))
+            saved_files = editor.save(session)
+            print("加工後の保存:", saved_files)
 
             # 編集せず再保存し、ファイルを再読・比較すると更新対象がないことを確認する。
-            print("変更なしで再保存:", editor.save(session))
+            saved_files = editor.save(session)
+            print("変更なしで再保存:", saved_files)
 
             # 解析画面：条件を変更し、同じSessionから解析用Presetsを作り直す。
             session.settings.threshold = 18
             summary = analyze(session)
             print("解析の確認順:", summary.order)
-            print("解析後の保存:", editor.save(session))
+            saved_files = editor.save(session)
+            print("解析後の保存:", saved_files)
 
             # 再解析画面：同じ条件で処理し、保存内容が同じなら書き直さないことを確認する。
             analyze(session)
-            print("同条件で再解析後の保存:", editor.save(session))
+            saved_files = editor.save(session)
+            print("同条件で再解析後の保存:", saved_files)
 
             # 別のUseCaseでも、共通設定からFilesを作り直して利用者一覧を参照できる。
             users = list_users(context.settings)

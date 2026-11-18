@@ -18,15 +18,20 @@ class ExternalUpdater:
     再試行できるよう、接続先の関数は繰り返しても重複登録しない実装にする。
     """
 
-    def __init__(self, workspace: AnalysisWorkspace, *, targets: Mapping[str, ExternalWriter]):
+    def __init__(self,
+        workspace: AnalysisWorkspace,
+        *,
+        targets: Mapping[str, ExternalWriter],
+    ):
         if not targets or any(not name for name in targets):
             raise ValueError("名前付きの外部反映先を一つ以上指定してください")
 
         self._workspace = workspace
         self._targets = dict(targets)
 
-    def refresh(
-        self, *, presets: AnalysisPresets | None = None,
+    def refresh(self,
+        *,
+        presets: AnalysisPresets | None = None,
         target_names: Sequence[str] | None = None,
     ) -> ExternalUpdateResult:
         """ 保存済みの値を再反映する。失敗先だけを指定して再試行することもできる。
@@ -38,10 +43,14 @@ class ExternalUpdater:
             raise ValueError("未登録の外部反映先です")
 
         # 未保存の編集値ではなく、Workspaceが確認した保存済みの値を送る。
+        # 編集中の未保存値ではなく、一つの保存済みスナップショットを取得して各接続先へ渡す。
         with self._workspace.saved_snapshot(presets=presets) as snapshot:
             return self._update_targets(snapshot, selected_names)
 
-    def _update_targets(self, snapshot: AnalysisPresets, selected_names: Sequence[str]) -> ExternalUpdateResult:
+    def _update_targets(self,
+        snapshot: AnalysisPresets,
+        selected_names: Sequence[str],
+    ) -> ExternalUpdateResult:
         """ 一つの失敗で他の反映を止めず、ファイル保存を巻き戻さない。
         """
         succeeded_targets: list[str] = []

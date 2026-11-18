@@ -25,7 +25,8 @@ def yaml_example(directory: Path):
         encoding="utf-8",
     )
     repository = create_settings_repository(
-        directory / "data", template_directory=templates,
+        directory / "data",
+        template_directory=templates,
         templates_by_version={4: {".yaml": "v4.yaml"}, 2: {".yaml": "v2.yaml"}},
     )
     current = FileService(repository=repository, path="settings.yaml")
@@ -58,23 +59,36 @@ def yaml_example(directory: Path):
 def blocks_example(directory: Path):
     """ 同名列を属性の所属先へ分け、8行固定のまま読み書きする。
     """
-    serializer = BlockRowsSerializer(options=BlockRowsOptions(
-        delimiter=",",
-        rows=(
-            BlockRow.root("name", "ch", "start", "length"),
-            *(BlockRow.items(
-                "attrs", "name", "value", "start", "length",
-                header=(f"info_name{i + 1}", f"info_value{i + 1}", "start", "length"),
-            ) for i in range(8)),
-            BlockRow.root("axis_mm", "length_mm"),
+    serializer = BlockRowsSerializer(
+        options=BlockRowsOptions(
+            delimiter=",",
+            rows=(
+                BlockRow.root("name", "ch", "start", "length"),
+                *(BlockRow.items(
+                    "attrs",
+                    "name",
+                    "value",
+                    "start",
+                    "length",
+                    header=(f"info_name{i + 1}", f"info_value{i + 1}", "start", "length"),
+                ) for i in range(8)),
+                BlockRow.root("axis_mm", "length_mm"),
+            ),
         ),
-    ))
+    )
     repository = RowsRepository(
-        model=BlockModel, base_directory=directory, serializers_by_extension={".txt": serializer},
+        model=BlockModel,
+        base_directory=directory,
+        serializers_by_extension={".txt": serializer},
     )
     file = FileService(repository=repository, path="attributes.txt")
     value = BlockModel(
-        name="sample", ch=1, start=100, length=200, axis_mm=10, length_mm=20,
+        name="sample",
+        ch=1,
+        start=100,
+        length=200,
+        axis_mm=10,
+        length_mm=20,
         attrs=[Attribute(name=f"attr{i + 1}", value=i / 10, start=100 + i, length=2) for i in range(8)],
     )
     file.save([value])

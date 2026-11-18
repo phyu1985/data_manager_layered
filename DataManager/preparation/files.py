@@ -29,7 +29,11 @@ class PreparationFiles:
     読込結果は保持しない。編集権の寿命はUseCaseに任せ、保存確定時の検証だけ受け取る。
     """
 
-    def __init__(self, directory: Path, *, commit_guard: CommitGuard | None = None):
+    def __init__(self,
+        directory: Path,
+        *,
+        commit_guard: CommitGuard | None = None,
+    ):
         """ 対象フォルダと、ファイルごとのモデル・版変換の担当を固定する。
         """
         self._directory = directory.resolve()
@@ -52,7 +56,9 @@ class PreparationFiles:
             commit_guard=commit_guard,
         )
 
-    def _path(self, name: str) -> Path:
+    def _path(self,
+        name: str,
+    ) -> Path:
         """ 一式の範囲を固定し、リンク経由でフォルダ外を参照しない。
         """
         path = resolve_file_path(self._directory, name)
@@ -60,7 +66,10 @@ class PreparationFiles:
             raise ValueError("前準備フォルダ外のファイルは参照できません")
         return path
 
-    def load(self, *, default_settings: Settings) -> PreparationSession:
+    def load(self,
+        *,
+        default_settings: Settings,
+    ) -> PreparationSession:
         """ 必須入力を読み、ない設定だけを初期化する。ファイルはまだ作らない。
         """
         # 加工前の入力は必須。ここで読めなければ、新規の空データで処理を続けない。
@@ -91,7 +100,9 @@ class PreparationFiles:
             measurements=measurements,
         )
 
-    def save(self, session: PreparationSession) -> tuple[str, ...]:
+    def save(self,
+        session: PreparationSession,
+    ) -> tuple[str, ...]:
         """ 編集権を持つ呼出元の要求で再比較し、保存に成功したファイル名を返す。
         """
         # 読取専用のFilesや、別フォルダから来たSessionで保存を始めない。

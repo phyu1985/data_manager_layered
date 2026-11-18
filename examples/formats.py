@@ -57,7 +57,8 @@ def main():
     example_data = len(example_header).to_bytes(4, "little") + example_header + struct.pack("<hhhh", 1, 2, 3, 4)
     (output_directory / "synthetic_wave.bin").write_bytes(example_data)
     waveform_repository = WaveformRepository(
-        base_directory=output_directory, options=WaveformOptions(header_reader=read_example_header),
+        base_directory=output_directory,
+        options=WaveformOptions(header_reader=read_example_header),
     )
     print("波形:", waveform_repository.load("synthetic_wave.bin").data.tolist())
     print("波形peek:", waveform_repository.peek("synthetic_wave.bin").tolist())

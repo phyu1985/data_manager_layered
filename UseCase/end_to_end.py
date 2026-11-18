@@ -29,9 +29,13 @@ def list_analyses(directory: Path) -> list[Path]:
     ]
 
 
-def select_analysis(candidates: Sequence[Path], name: str) -> Path:
+def select_analysis(
+    candidates: Sequence[Path],
+    name: str,
+) -> Path:
     """ ユーザーが選んだフォルダ名を確定し、未知の名前を推測で補わない。
     """
+    # 候補として列挙済みの名前だけを採用し、入力文字列から任意の保存先を組み立てない。
     for path in candidates:
         if path.name == name:
             return path
@@ -41,9 +45,16 @@ def select_analysis(candidates: Sequence[Path], name: str) -> Path:
 
 
 def run(
-    output_directory: Path, *, storage_root: Path | None = None, raw_path: Path = DEFAULT_RAW, dataset: str = "sample01",
-    first_threshold: float = 10, second_threshold: float = 18, gain: float = 1,
-    report_format: ReportFormat = "csv", on_progress: Callable[[str], None] | None = None,
+    output_directory: Path,
+    *,
+    storage_root: Path | None = None,
+    raw_path: Path = DEFAULT_RAW,
+    dataset: str = "sample01",
+    first_threshold: float = 10,
+    second_threshold: float = 18,
+    gain: float = 1,
+    report_format: ReportFormat = "csv",
+    on_progress: Callable[[str], None] | None = None,
     on_cleanup: Callable[[str, LockCleanupReport], None] | None = None,
 ) -> DemoResult:
     """ 新しい保存先で全工程を実行し、帳票は指定形式の一つだけを出力する。
@@ -72,7 +83,9 @@ def run(
     raw = read_raw(raw_path)
     notify(f"生データ読取: {raw_path.resolve()}（{len(raw)}件）")
     processing = ProcessingPresets(
-        raw_values=[row.value for row in raw], gain=gain, threshold=first_threshold,
+        raw_values=[row.value for row in raw],
+        gain=gain,
+        threshold=first_threshold,
     )
     processed = process_readings(processing)
     notify(f"加工: 先頭値={processing.raw_values[0]:g}を基準に、倍率={gain:g}で補正")

@@ -81,19 +81,32 @@ print(json.dumps({'first': result.first.exceeded_count, 'second': result.second.
 """
     environment = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
     completed = subprocess.run(
-        [sys.executable, "-c", script], cwd=copied, env=environment,
-        capture_output=True, text=True, timeout=30, check=True,
+        [sys.executable, "-c", script],
+        cwd=copied,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
     )
     assert json.loads(completed.stdout) == {"first": 2, "second": 1}
 
 
 @pytest.mark.parametrize("entrypoint", [["-m", "View.end_to_end"], ["main.py"]])
-def test_view_entrypoint_calls_usecase_without_install(tmp_path: Path, entrypoint: list[str]):
+def test_view_entrypoint_calls_usecase_without_install(
+    tmp_path: Path,
+    entrypoint: list[str],
+):
     environment = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
     output = tmp_path / "output"
     completed = subprocess.run(
         [sys.executable, *entrypoint, str(output)],
-        cwd=ROOT, env=environment, capture_output=True, text=True, timeout=30, check=True,
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
     )
     assert (output / "report.csv").is_file()
     assert completed.stdout

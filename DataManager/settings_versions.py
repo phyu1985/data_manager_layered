@@ -71,6 +71,7 @@ def downcast_v3_to_v2(value: dict[str, Any]) -> dict[str, Any]:
     output_value = {"threashold": value["threshold"]}
     retained_values = value.get("retained_values", {})
 
+    # 旧版で維持すると決めた項目だけを戻し、廃止した値は出力へ復活させない。
     if "operator_note" in retained_values:
         output_value["operator_note"] = retained_values["operator_note"]
 
@@ -87,11 +88,15 @@ def decode_settings(value: dict[str, Any]) -> SettingsDocument:
     if set(retained_values) - {"operator_note"}:
         raise ValueError("retained_valuesにはoperator_noteだけを指定できます")
 
+    # 計算に使う現在設定と、保存時だけ引き継ぐ維持項目を分けて復元する。
     return SettingsDocument(
-        settings=Settings.model_validate({
-            "threshold": value["threshold"], "gain": value.get("gain", 1.0),
-            "generate_output": value.get("generate_output", True),
-        }),
+        settings=Settings.model_validate(
+            {
+                "threshold": value["threshold"],
+                "gain": value.get("gain", 1.0),
+                "generate_output": value.get("generate_output", True),
+            },
+        ),
         retained_values=dict(retained_values),
     )
 
@@ -112,20 +117,27 @@ def encode_settings(document: SettingsDocument) -> dict[str, Any]:
 
 
 def create_settings_repository(
-    directory: Path, *, commit_guard: CommitGuard | None = None,
+    directory: Path,
+    *,
+    commit_guard: CommitGuard | None = None,
     template_directory: Path | None = None,
     templates_by_version: Mapping[int, Mapping[str, str | Path]] | None = None,
 ) -> VersionedObjectRepository[SettingsDocument]:
     """ ファイル形式の設定と業務の互換規則を、この組立箇所だけで接続する。
     """
+    # 一般形式の対応表へ、この設定で必要なYAMLの末尾配置を加える。
     serializers = default_object_serializers()
     yaml = YamlSerializer(dump_options=YamlDumpOptions(footer_fields=("retained_values",)))
     serializers.update({".yaml": yaml, ".yml": yaml})
 
+    # ファイル操作・隣接版のcast・現在モデルの復元を一か所で接続する。
     return VersionedObjectRepository(
         repository=ObjectRepository(
-            model=dict, base_directory=directory, commit_guard=commit_guard,
-            template_directory=template_directory, serializers_by_extension=serializers,
+            model=dict,
+            base_directory=directory,
+            commit_guard=commit_guard,
+            template_directory=template_directory,
+            serializers_by_extension=serializers,
         ),
         converter=VersionConverter(
             current_version=4,

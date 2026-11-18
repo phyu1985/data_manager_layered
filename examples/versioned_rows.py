@@ -52,20 +52,25 @@ def rows_example(directory: Path):
     """ CSVの旧meta・旧本文を読み、現在JSONLと旧版CSVへ出し分ける。
     """
     raw_repository = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=directory,
+        model=dict,
+        base_directory=directory,
         serializers_by_extension={
             ".csv": CsvSerializer(metadata=CsvKeyValueHeaderOptions.until_blank_line()),
             ".jsonl": JsonlSerializer(),
         },
     )
-    raw_repository.save_document("source.csv", RowsDocument(
-        metadata={"version": 0, "device": "A001", "unused": "discard"},
-        rows=[{"time": 0, "reading": 1.2}],
-    ))
+    raw_repository.save_document(
+        "source.csv",
+        RowsDocument(
+            metadata={"version": 0, "device": "A001", "unused": "discard"},
+            rows=[{"time": 0, "reading": 1.2}],
+        ),
+    )
     repository = VersionedRowsRepository.for_models(
         repository=raw_repository,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_capture}, downcasts={1: downcast_capture}),
-        metadata_model=CaptureMetadata, model_tags={Reading: "Reading"},
+        metadata_model=CaptureMetadata,
+        model_tags={Reading: "Reading"},
     )
     document = repository.load_document('source.csv', metadata_model=CaptureMetadata)
     assert document.metadata == CaptureMetadata(version=1, instrument="A001")

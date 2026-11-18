@@ -26,7 +26,9 @@ def sample_i() -> RowsDocument[dict[str, object], Reading]:
         metadata=CsvKeyValueHeaderOptions.fixed_rows(1).as_text(),
     )
     repository = RowsRepository(
-        model=Reading, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=Reading,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     document = repository.load_document("i.csv")
     assert document.metadata == {"version": "0"}
@@ -42,7 +44,9 @@ def sample_ii() -> RowsDocument[dict[str, object], Reading]:
         metadata=CsvKeyValueHeaderOptions.fixed_rows(1).as_text(prefix="# "),
     )
     repository = RowsRepository(
-        model=Reading, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=Reading,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     document = repository.load_document("ii.csv")
     assert document.metadata == {"version": "0"}
@@ -53,12 +57,18 @@ def sample_ii() -> RowsDocument[dict[str, object], Reading]:
 def sample_iii() -> RowsDocument[dict[str, object], Reading]:
     """ #付きの説明を飛ばし、指定した列名行から本文を読む。
     """
-    serializer = CsvSerializer(options=CsvOptions(
-        delimiter=" ", column_prefix="# ",
-        comment_prefixes=("#",), header_line="# name value",
-    ))
+    serializer = CsvSerializer(
+        options=CsvOptions(
+            delimiter=" ",
+            column_prefix="# ",
+            comment_prefixes=("#",),
+            header_line="# name value",
+        ),
+    )
     repository = RowsRepository(
-        model=Reading, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=Reading,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     document = repository.load_document("iii.csv")
     assert document.metadata == {}
@@ -71,16 +81,22 @@ def sample_iii_1() -> RowsDocument[dict[str, object], Reading]:
     """
     serializer = CsvSerializer(
         options=CsvOptions(
-            delimiter=" ", column_prefix="# ",
-            comment_prefixes=("#",), header_line="# name value",
+            delimiter=" ",
+            column_prefix="# ",
+            comment_prefixes=("#",),
+            header_line="# name value",
         ),
-        metadata=CsvHeaderOptions(fields=(
-            CsvHeaderField.whitespace("version"),
-            CsvHeaderField.separated("count"),
-        )),
+        metadata=CsvHeaderOptions(
+            fields=(
+                CsvHeaderField.whitespace("version"),
+                CsvHeaderField.separated("count"),
+            ),
+        ),
     )
     repository = RowsRepository(
-        model=Reading, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=Reading,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     document = repository.load_document("iii_1.csv")
     assert document.metadata == {"version": "1", "count": "2"}
@@ -93,7 +109,9 @@ def sample_iiii() -> RowsDocument[dict[str, object], Reading]:
     """
     serializer = SampleCommentCsvSerializer(required_metadata=("version", "saved_at"))
     repository = RowsRepository(
-        model=Reading, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=Reading,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     document = repository.load_document("iiii.csv")
     assert document.metadata == {"version": "0", "saved_at": "2026-11-10"}
@@ -108,12 +126,16 @@ def sample_i5() -> RowsDocument[dict[str, object], Reading]:
         required_metadata=("version", "saved_at", "user", "updated_at"),
     )
     repository = RowsRepository(
-        model=Reading, base_directory=SAMPLES, serializers_by_extension={".csv": serializer},
+        model=Reading,
+        base_directory=SAMPLES,
+        serializers_by_extension={".csv": serializer},
     )
     document = repository.load_document("i5.csv")
     assert document.metadata == {
-        "version": "0", "saved_at": "2026-11-10",
-        "user": "taro yamada", "updated_at": "2026/11/10",
+        "version": "0",
+        "saved_at": "2026-11-10",
+        "user": "taro yamada",
+        "updated_at": "2026/11/10",
     }
     assert document.rows == [Reading(name="a", value=1), Reading(name="b", value=2)]
     return document

@@ -17,12 +17,14 @@ class Event(BaseModel):
 
 def rejected(event: Event):
     object_service = FileService(
-        repository=ObjectRepository(model=User, base_directory=Path("data")), path="user.json",
+        repository=ObjectRepository(model=User, base_directory=Path("data")),
+        path="user.json",
     )
     object_service.save(event)
 
     rows_service = FileService(
-        repository=RowsRepository(model=User, base_directory=Path("data")), path="users.jsonl",
+        repository=RowsRepository(model=User, base_directory=Path("data")),
+        path="users.jsonl",
     )
     rows_service.save([event])
     rows_service.save_as("other.jsonl", [event])

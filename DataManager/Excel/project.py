@@ -18,7 +18,10 @@ class ReportError(ValueError):
 OPERATORS = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
 
 
-def _get(model: BaseModel, field: str) -> Any:
+def _get(
+    model: BaseModel,
+    field: str,
+) -> Any:
     """ 正式なPydanticフィールドのみを参照し、存在しない名前は明示的にエラー。
     """
     if field not in type(model).model_fields:
@@ -26,7 +29,10 @@ def _get(model: BaseModel, field: str) -> Any:
     return getattr(model, field)
 
 
-def _check_type(a: Any, b: Any):
+def _check_type(
+    a: Any,
+    b: Any,
+):
     """ None以外の比較値について、型の誤指定を静かに見逃さない。
     """
     if isinstance(a, bool) or isinstance(b, bool):
@@ -45,7 +51,11 @@ def _check_type(a: Any, b: Any):
         raise ReportError(f"比較する型が異なります: {type(a).__name__} / {type(b).__name__}")
 
 
-def _matches(model: BaseModel, conditions: list[Comparison], logic: str) -> bool:
+def _matches(
+    model: BaseModel,
+    conditions: list[Comparison],
+    logic: str,
+) -> bool:
     """ 同じ対象（Recordまたは同一Item）に対する条件を評価する。
     """
     checks: list[bool] = []
@@ -93,12 +103,18 @@ def _record_matches(
     return record_ok or item_ok
 
 
-def _sorted_items(record: BaseModel, sort_field: str, descending: bool) -> list[BaseModel]:
+def _sorted_items(
+    record: BaseModel,
+    sort_field: str,
+    descending: bool,
+) -> list[BaseModel]:
     """ 元のRecord.itemsに触れず、安定ソートした新しいリストを返す。
     """
     items = list(_get(record, "items"))
     if not all(isinstance(item, BaseModel) for item in items):
         raise ReportError("Record.items はBaseModelのリストである必要があります")
+
+    # 並び順は位置で管理し、同じ値や同じ識別子を持つItemも欠落させずに並べ替える。
     available = [(i, _get(item, sort_field)) for i, item in enumerate(items)]
     filled = [(i, value) for i, value in available if value is not None]
     try:
@@ -110,7 +126,11 @@ def _sorted_items(record: BaseModel, sort_field: str, descending: bool) -> list[
     return [items[i] for i, _ in filled] + [items[i] for i, value in available if value is None]
 
 
-def _validate_fields(spec: ReportSpec, record_model: type[BaseModel], item_model: type[BaseModel]):
+def _validate_fields(
+    spec: ReportSpec,
+    record_model: type[BaseModel],
+    item_model: type[BaseModel],
+):
     """ 帳票定義のフィールド参照・キーの構成を、値の出力前に検証する。
     """
     record_fields = record_model.model_fields
@@ -119,6 +139,8 @@ def _validate_fields(spec: ReportSpec, record_model: type[BaseModel], item_model
         raise ReportError("Recordモデルにitemsフィールドが必要です")
     if spec.sort_field is not None and spec.sort_field not in item_fields:
         raise ReportError(f"Itemのソート項目 '{spec.sort_field}' がありません")
+
+    # 値を展開する前に、各シートが参照するRecord/Itemの項目とキー対応を確認する。
     for sheet in spec.sheets:
         # タイトル一致方式では「照合キー」と「表示名」は別々に扱う。
         if sheet.item_keys is not None and sheet.item_title_field is None:
@@ -146,8 +168,10 @@ def _validate_fields(spec: ReportSpec, record_model: type[BaseModel], item_model
 
 
 def project(
-    records: Sequence[BaseModel], spec: ReportSpec,
-    record_model: type[BaseModel], item_model: type[BaseModel],
+    records: Sequence[BaseModel],
+    spec: ReportSpec,
+    record_model: type[BaseModel],
+    item_model: type[BaseModel],
 ) -> WorkbookData:
     """ 定義とモデルを照合し、シート別の見出し・共通値・明細を確定する。
     """
@@ -220,16 +244,22 @@ def project(
                     occupied.add(index)
                     item_values[index] = [_get(item, col.field) for col in sheet.item_columns]
 
-            rows.append(RowData(
-                record_values=[_get(record, col.field) for col in sheet.record_columns],
-                item_values=item_values,
-            ))
+            rows.append(
+                RowData(
+                    record_values=[_get(record, col.field) for col in sheet.record_columns],
+                    item_values=item_values,
+                ),
+            )
 
-        sheets.append(SheetData(
-            name=sheet.name, headers=headers,
-            record_headings=[col.heading for col in sheet.record_columns],
-            item_headings=[col.heading for col in sheet.item_columns],
-            item_titles=sheet.item_titles[:count], rows=rows,
-        ))
+        sheets.append(
+            SheetData(
+                name=sheet.name,
+                headers=headers,
+                record_headings=[col.heading for col in sheet.record_columns],
+                item_headings=[col.heading for col in sheet.item_columns],
+                item_titles=sheet.item_titles[:count],
+                rows=rows,
+            ),
+        )
 
     return WorkbookData(sheets=sheets)

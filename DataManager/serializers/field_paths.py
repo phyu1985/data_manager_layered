@@ -7,7 +7,11 @@ from typing import Any, cast
 from DataManager.errors import ConfigurationError, SerializationError
 
 
-def flatten_fields(data: dict[str, Any], *, separator: str) -> dict[str, Any]:
+def flatten_fields(
+    data: dict[str, Any],
+    *,
+    separator: str,
+) -> dict[str, Any]:
     """ 辞書の階層を展開する。空の辞書と配列は値として残す。
     """
     if not separator:
@@ -16,7 +20,10 @@ def flatten_fields(data: dict[str, Any], *, separator: str) -> dict[str, Any]:
     flattened_fields: dict[str, Any] = {}
     ancestor_ids: set[int] = set()
 
-    def visit_fields(nested_fields: dict[object, Any], parent_path: str):
+    def visit_fields(
+        nested_fields: dict[object, Any],
+        parent_path: str,
+    ):
         # 循環参照を延々と展開せず、保存前に理由の分かるエラーにする。
         if id(nested_fields) in ancestor_ids:
             raise SerializationError("辞書の循環参照は階層フィールドへ展開できません")
@@ -35,11 +42,16 @@ def flatten_fields(data: dict[str, Any], *, separator: str) -> dict[str, Any]:
         finally:
             ancestor_ids.remove(id(nested_fields))
 
+    # 直下から再帰的にたどり、CSVやKVが列名として扱える一段の辞書へ変換する。
     visit_fields(cast(dict[object, Any], data), "")
     return flattened_fields
 
 
-def unflatten_fields(flattened_fields: dict[str, Any], *, separator: str) -> dict[str, Any]:
+def unflatten_fields(
+    flattened_fields: dict[str, Any],
+    *,
+    separator: str,
+) -> dict[str, Any]:
     """ 区切り付きフィールド名を辞書へ戻し、葉と親の衝突を拒否する。
     """
     if not separator:
@@ -48,6 +60,7 @@ def unflatten_fields(flattened_fields: dict[str, Any], *, separator: str) -> dic
     restored_fields: dict[str, Any] = {}
     assigned_paths: set[tuple[str, ...]] = set()
 
+    # 区切り付きの列名を順に辞書へ戻し、親の値と子の値が同じ場所を奪い合う形は拒否する。
     for field_path, field_value in flattened_fields.items():
         path_parts = tuple(field_path.split(separator))
         if not all(path_parts):

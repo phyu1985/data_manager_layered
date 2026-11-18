@@ -22,7 +22,8 @@ def build_report_rows(analyses: Sequence[AnalysisPresets]) -> list[ReportRow]:
     """
     return [
         ReportRow(
-            measurement_id=measurement.measurement_id, value=measurement.value,
+            measurement_id=measurement.measurement_id,
+            value=measurement.value,
             exceeds_threshold=measurement.value > presets.threshold,
         )
         for presets in analyses

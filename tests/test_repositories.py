@@ -29,7 +29,10 @@ class Event(BaseModel):
     message: str
 
 
-def create_mixed_repository(base_directory: Path, **repository_options: Any) -> RowsRepository[User | Event]:
+def create_mixed_repository(
+    base_directory: Path,
+    **repository_options: Any,
+) -> RowsRepository[User | Event]:
     return RowsRepository[User | Event](model=(User, Event), base_directory=base_directory, **repository_options)
 
 
@@ -102,7 +105,8 @@ def test_tag_collision_is_rejected_and_key_can_be_changed(tmp_path):
     with pytest.raises(ConfigurationError, match="衝突"):
         RowsRepository[Business | Event](model=(Business, Event), base_directory=tmp_path)
     repository = RowsRepository[Business | Event](
-        model=(Business, Event), base_directory=tmp_path,
+        model=(Business, Event),
+        base_directory=tmp_path,
         serializers_by_extension={".jsonl": JsonlSerializer(tag_field="record_kind")},
     )
     values = [Business(type="business"), Event(id="e", message="ok")]
@@ -120,10 +124,13 @@ def test_alias_collision_is_rejected(tmp_path):
 
     with pytest.raises(ConfigurationError, match="衝突"):
         RowsRepository[Aliased | Event](
-            model=(Aliased, Event), base_directory=tmp_path,
-            serializers_by_extension={".jsonl": JsonlSerializer(
-                dump_options=JSONLDumpOptions(by_alias=True),
-            )},
+            model=(Aliased, Event),
+            base_directory=tmp_path,
+            serializers_by_extension={
+                ".jsonl": JsonlSerializer(
+                    dump_options=JSONLDumpOptions(by_alias=True),
+                ),
+            },
         )
 
 
@@ -144,7 +151,8 @@ def test_external_dictionary_meta_key_is_not_guessed_as_header(tmp_path):
     path = tmp_path / "external.jsonl"
     path.write_text('{"__meta__":{"business":true}}\n', encoding="utf-8")
     repository = RowsRepository[dict[str, Any]](
-        model=dict, base_directory=tmp_path,
+        model=dict,
+        base_directory=tmp_path,
         serializers_by_extension={".jsonl": JsonlSerializer(load_options=JSONLLoadOptions(metadata="absent"))},
     )
     assert repository.load("external.jsonl") == [{"__meta__": {"business": True}}]
@@ -184,7 +192,8 @@ def test_alias_policy_is_owned_by_model(tmp_path):
     assert json.loads((tmp_path / "default.json").read_text()) == {"name": "A"}
     assert default.load("default.json").name == "A"
     aliased = ObjectRepository(
-        model=Aliased, base_directory=tmp_path,
+        model=Aliased,
+        base_directory=tmp_path,
         serializers_by_extension={".json": JsonSerializer(dump_options=JsonDumpOptions(by_alias=True))},
     )
     aliased.save("alias.json", Aliased(name="A"))
@@ -202,7 +211,10 @@ def test_invalid_payload_is_validated_without_casting_it_into_model(tmp_path):
 
 
 @pytest.mark.parametrize("tag", ["Unknown", None, 3])
-def test_unknown_or_invalid_tag_is_rejected(tmp_path, tag):
+def test_unknown_or_invalid_tag_is_rejected(
+    tmp_path,
+    tag,
+):
     repository = create_mixed_repository(tmp_path)
     repository.save("bad.jsonl", [])
     with (tmp_path / "bad.jsonl").open("a") as stream:
@@ -217,7 +229,8 @@ def test_duplicate_names_need_explicit_fixed_tags(tmp_path):
     with pytest.raises(ConfigurationError, match="重複"):
         RowsRepository[BaseModel](model=(first, second), base_directory=tmp_path)
     repository = RowsRepository[BaseModel](
-        model=(first, second), base_directory=tmp_path,
+        model=(first, second),
+        base_directory=tmp_path,
         serializers_by_extension={".jsonl": JsonlSerializer.for_models(model_tags={first: 'first', second: 'second'})},
     )
     repository.save("names.jsonl", [first(x=1), second(y="a")])
@@ -226,7 +239,8 @@ def test_duplicate_names_need_explicit_fixed_tags(tmp_path):
 
 def test_fixed_tag_survives_class_rename(tmp_path):
     old = RowsRepository(
-        model=User, base_directory=tmp_path,
+        model=User,
+        base_directory=tmp_path,
         serializers_by_extension={".jsonl": JsonlSerializer.for_models(model_tags={User: 'user'})},
     )
     old.save("users.jsonl", [User(id="u")])
@@ -236,7 +250,8 @@ def test_fixed_tag_survives_class_rename(tmp_path):
         name: str = ""
 
     new = RowsRepository(
-        model=RenamedUser, base_directory=tmp_path,
+        model=RenamedUser,
+        base_directory=tmp_path,
         serializers_by_extension={".jsonl": JsonlSerializer.for_models(model_tags={RenamedUser: 'user'})},
     )
     assert type(new.load("users.jsonl")[0]) is RenamedUser
@@ -265,7 +280,10 @@ def test_append_creates_and_preserves_one_header(tmp_path):
 
 
 @pytest.mark.parametrize("suffix", [b"", b"\n", b"\n\n  ", b"\r\n\r\n"])
-def test_append_handles_missing_newline_and_trailing_blank_lines(tmp_path, suffix):
+def test_append_handles_missing_newline_and_trailing_blank_lines(
+    tmp_path,
+    suffix,
+):
     repository = create_mixed_repository(tmp_path)
     repository.save("events.jsonl", [User(id="u")])
     path = tmp_path / "events.jsonl"
@@ -293,7 +311,10 @@ def test_invalid_append_batch_does_not_partially_write(tmp_path):
 
 
 @pytest.mark.parametrize("tail", [b'{"type":', b'{"type":"Unknown","id":"x"}', b'\xff'])
-def test_partial_or_invalid_tail_is_rejected_without_modification(tmp_path, tail):
+def test_partial_or_invalid_tail_is_rejected_without_modification(
+    tmp_path,
+    tail,
+):
     repository = create_mixed_repository(tmp_path)
     repository.save("events.jsonl", [User(id="u")])
     path = tmp_path / "events.jsonl"
@@ -320,10 +341,13 @@ def test_absent_metadata_is_explicit_and_cannot_append(tmp_path):
     with pytest.raises(SerializationError):
         repository.load("external.jsonl")
     external = RowsRepository(
-        model=User, base_directory=tmp_path,
-        serializers_by_extension={".jsonl": JsonlSerializer(
-            load_options=JSONLLoadOptions(metadata="absent"),
-        )},
+        model=User,
+        base_directory=tmp_path,
+        serializers_by_extension={
+            ".jsonl": JsonlSerializer(
+                load_options=JSONLLoadOptions(metadata="absent"),
+            ),
+        },
     )
     assert external.load("external.jsonl") == [User(id="u")]
     with pytest.raises(ConfigurationError):
@@ -360,9 +384,14 @@ with temporary_lock(target.with_name(target.name + '.lock'), timeout_seconds=0,
     environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
     environment["PYTHONIOENCODING"] = "utf-8"
     owner = subprocess.Popen(
-        [sys.executable, "-c", child_script, str(path)], cwd=Path(__file__).resolve().parents[1],
-        env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, encoding="utf-8",
+        [sys.executable, "-c", child_script, str(path)],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
     )
     try:
         assert owner.stdout is not None
@@ -388,7 +417,10 @@ with temporary_lock(target.with_name(target.name + '.lock'), timeout_seconds=0,
     assert not cleaned.remaining
     assert not list(tmp_path.rglob("*.lock"))
 
-def test_atomic_replace_failure_preserves_original_and_cleans_temp(tmp_path, monkeypatch):
+def test_atomic_replace_failure_preserves_original_and_cleans_temp(
+    tmp_path,
+    monkeypatch,
+):
     repository = ObjectRepository(model=User, base_directory=tmp_path)
     repository.save("user.json", User(id="old"))
 
@@ -422,7 +454,8 @@ def test_two_processes_append_without_lost_rows(tmp_path):
         [sys.executable, "-c", code, str(tmp_path), prefix],
         env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
         cwd=source,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     ) for prefix in ("a", "b")]
     for process in processes:
         standard_output, standard_error = process.communicate(timeout=30)
@@ -454,7 +487,10 @@ def test_unregistered_subclass_and_unsupported_format_are_rejected(tmp_path):
 
 
 @pytest.mark.parametrize("value", [float("nan"), object()])
-def test_invalid_json_value_does_not_create_file(tmp_path, value):
+def test_invalid_json_value_does_not_create_file(
+    tmp_path,
+    value,
+):
     repository = ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path)
     with pytest.raises(SerializationError):
         repository.save("invalid.json", {"value": value})

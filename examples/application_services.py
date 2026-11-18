@@ -54,7 +54,8 @@ def create_project_files(base_directory: Path) -> ProjectFiles:
     )
     events = RowsFileService[MeasurementEvent | AuditEvent](
         repository=RowsRepository[MeasurementEvent | AuditEvent](
-            model=(MeasurementEvent, AuditEvent), base_directory=base_directory,
+            model=(MeasurementEvent, AuditEvent),
+            base_directory=base_directory,
         ),
         path="logs/events.jsonl",
     )
@@ -73,14 +74,19 @@ def run(output_directory: Path):
 
     # ユースケースは保存先や拡張子を繰り返さず、用途と値だけで入出力できる。
     files.settings.save(ApplicationSettings(project_name="inspection"))
-    files.measurements.save([
-        MeasurementRecord(label="initial", value=12.5),
-        MeasurementRecord(label="final", value=None),
-    ])
+    files.measurements.save(
+        [
+            MeasurementRecord(label="initial", value=12.5),
+            MeasurementRecord(label="final", value=None),
+        ],
+    )
     files.events.save([])
-    files.events.append([
-        MeasurementEvent(message="measurement finished"), AuditEvent(operation="saved"),
-    ])
+    files.events.append(
+        [
+            MeasurementEvent(message="measurement finished"),
+            AuditEvent(operation="saved"),
+        ],
+    )
 
     print("設定:", files.settings.load())
     print("測定:", files.measurements.load())

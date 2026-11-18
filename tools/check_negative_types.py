@@ -29,7 +29,11 @@ def main():
     for filename, expected in EXPECTED_COUNTS.items():
         completed = subprocess.run(
             [command, "--pythonpath", sys.executable, "--outputjson", f"typecheck/{filename}"],
-            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
         )
         if completed.returncode not in {0, 1}:
             raise SystemExit(f"Pyrightの実行に失敗しました: {filename}\n{completed.stderr}")

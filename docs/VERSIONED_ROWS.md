@@ -1,10 +1,6 @@
-# 版付きRows：メタとモデルの登録
+# Versioned Rows：メタと複数モデル
 
-V0のBlockRowsとV1のJSONLを使う場合、形式を解釈するSerializerと、項目を移すcastを分けます。
-実行例は `python -m examples.versioned_block_rows outputs/versioned-blocks`。
-`sample_single_model`、`sample_unversioned_block`、`sample_mixed_models`を個別に読めます。
-
-## 構成の入口
+物理形式をRowsRepository、版間の意味の変更をVersionConverterへ任せ、for_modelsで現在モデルへ接続します。
 
 ```python
 repository = VersionedRowsRepository.for_models(
@@ -14,52 +10,20 @@ repository = VersionedRowsRepository.for_models(
     model_tags={Reading: "reading"},
     version_fields={0: "ver"},
 )
+document = repository.load_document("source.blocks")
+repository.save_document("current.jsonl", document)
+repository.for_version(0).save_document("export.blocks", document)
 ```
 
-`raw_repository`は従来どおり`RowsRepository(model=dict, ...)`で、
-`.blocks`へBlockRowsSerializer、`.jsonl`へJsonlSerializerを登録します。
-`for_models`は登録表から現在モデルとの変換を構成し、JSONLのmodelsも自動で設定します。
-元のRepositoryやSerializerを変更せず、保存先・ロック・commit_guardを保持した独立コピーを使います。
+raw_repositoryは`RowsRepository(model=dict, ...)`とし、必要な拡張子へSerializerを登録します。モデルごとのRepositoryや、版ごとのBaseModelは不要です。
 
-独自のRowsDocumentへの組み立てはRowsFunctionCodecへ関数を渡し、Repositoryのcodecへ指定します。
-旧コンストラクターの関数指定も互換用に残っています。[共通構成とcodec](VERSIONED_CODECS.md)を参照してください。
+## メタも一緒にcastする
 
-## メタと版番号
+castの入力は内部の版番号・metadata・rowsを持つdictです。例えばV0のdeviceをV1のinstrumentへ改名し、V0出力では逆へ戻します。現在版のcastはフィールド名（by_alias=False）で揃えます。版付きのmetadata_by_alias=Trueは受け付けません。
 
-```mermaid
-flowchart LR
-    A[V0 BlockRows] --> B[V0の辞書<br/>ver / device / rows]
-    B --> C[upcast<br/>deviceをinstrumentへ]
-    C --> D[現在モデル]
-    D --> E[現在版の辞書]
-    E --> F[downcast<br/>instrumentをdeviceへ]
-    F --> G[V0の版キーを記録]
-    G --> H[V0 BlockRows]
-```
+version_fieldsで指定したキーはRepositoryが記録します。V0がverなら、BlockRowsのヘッダ宣言もverを使います。現在メタモデルは現在版のキー名へ合わせます。物理ヘッダとcast後のキーが不一致なら、余分な項目を捨てずエラーにします。
 
-upcast/downcastの対象は、内部の版番号・metadata・rowsを持つ一つのdictです。
-メタの改名・補完・廃止と、本文の変更を同じcastで行います。
-例えばV1の`instrument`は、V0へ出す前に`device`へ戻します。
-V1だけの項目をV0へ持ち込むかどうかもcastで決めます。
-
-版キーはRepositoryが管理します。内部の版はConverterのversion_fieldで扱い、
-ファイルのメタへ書く名前は次のように指定します。
-
-| 指定 | V0出力 | V1出力 |
-|---|---|---|
-| 未指定 | version: 0 | version: 1 |
-| {0: "ver"} | ver: 0 | version: 1 |
-| {0: None} | 版項目なし | version: 1 |
-
-未指定の版はConverterのversion_fieldを使います。欠損は従来どおりV0です。
-CSV・BlockRowsの文字列の版番号も標準の読み込みで扱えます。
-通常のメタ項目は削らず、対応表で管理する版キーだけを除いて出力版のキーを記録します。
-現在版に正規化した後のmetadataも現在版の対応表に従うため、metadata_modelの項目名を合わせます。
-V1以降で版項目を省略する特殊形式は、read_versionの明示指定が必要です。
-
-BlockRowsのmetadata.fieldsには**旧ファイルへ保存するキー**を指定します。
-`version_fields={0: "ver"}`ならverを宣言し、`{0: None}`なら版キーを宣言しません。
-保存対象が宣言と違う場合は、不足・余剰キーを示して止めます。余分な項目は黙って捨てません。
+行だけ必要ならload、メタも保持するならload_documentを使います。saveでメタを省略すると現在メタモデルの既定値を使い、既存ファイルのメタは継承しません。必須メタがあれば明示するか文書を保存してください。
 
 ## 複数モデル
 
@@ -68,51 +32,18 @@ model_tags: dict[type[Reading | Note], str] = {
     Reading: "reading",
     Note: "note",
 }
-repository = VersionedRowsRepository.for_models(
-    repository=raw_repository, converter=converter,
-    metadata_model=CaptureMetadata, model_tags=model_tags,
-    version_fields={0: "ver"},
-)
 ```
 
-この登録一つから次を作ります。
+この表をfor_modelsへ渡すと、現在の行型はReading | Note、JSONLのmodelsは登録した名前の一覧となります。raw側がdictでも、空一覧でもmodelsを記録します。元のRepository・Serializerは変更せず、構成をコピーします。
 
-- JSONLの`__meta__.models`は`["note", "reading"]`。
-- 保存時の各行には`type: "reading"`などを自動で追加。
-- upcast後、typeに対応する現在のBaseModelを復元。
+複数型では各行へtypeを追加し、単一型では追加しません。モデル自身の業務フィールドと衝突するならtag_fieldを変更します。旧版のkindや型情報の欠損をどう補うかはupcastへ書き、値の形から推測しません。
 
-一種類の場合は通常JSONLと同様、行へtypeを追加しません。
-複数モデルのtypeキーは業務フィールドと共存できません。別名が必要ならtag_fieldを指定します。
-古いファイルの`kind`を`type`へ変える場合や、型情報がない場合の補完規則はupcastへ記述します。
-downcastでは逆に、typeを旧形式のkindなどへ戻したり、旧形式で不要なら除いたりします。
-値の形からモデルを推測する処理はありません。
+独自の組立てにはRowsFunctionCodecを使い、現在文書をRowsDocumentで受け渡します。構成の共通規則は[codec](VERSIONED_CODECS.md)を参照してください。
 
-現在モデルとの対応付けはfor_modelsが行うため、castは全版でdict同士の変換に集中できます。
-castへ渡す現在版のdictはモデルのフィールド名（by_alias=False）で統一します。別の組み立てが必要ならRowsFunctionCodecへ既存のdecode_current / encode_currentを接続します。
-明示的なunion型の対応表を渡すと、Pylanceもload_documentの返り値を
-`RowsDocument[CaptureMetadata, Reading | Note]`として推論できます。
+## 部分読み込みと更新
 
-## JSONLの互換性
+通常・版付きでload / save / load_document / save_document / iter_documents / append / update_documentの名前を揃えています。ただし版付きは文書全体のcast後に範囲を選択・分割するため、row_sliceやchunk_sizeで変換時のメモリは減りません。
 
-利用者メタの`metadata.version`と、形式情報の`__meta__.schema_version / models`は別です。
-modelsはその構成が扱う型名の一覧で、ファイル内に実際に登場した種類の集計ではありません。
-版変換前の保存経路はdictのため、JSONLの形式メタのmodeはdictです。
-型付きの読み戻しにはVersionedRowsRepositoryを使います。
+append / update_documentは既存ファイルの版と設定した出力版の一致を要求します。旧版を暗黙に最新化しません。旧版を更新する場合もfor_versionで明示します。保存はファイル全体のアトミック置換です。
 
-元のdict用JSONLがmodels=[]を扱う構成なら、その入力も引き続き読み込めます。
-新規保存は登録した型名を記録します。無関係な型名への不一致は引き続き拒否します。
-元のSerializerが既に固定名を指定している場合は、現在モデルの登録名と一致させます。
-
-## 保存の呼び方
-
-`repository.save_document("current.jsonl", document)`は現在版、
-`repository.for_version(0).save_document("export.blocks", document)`はV0で保存します。
-文書はRepositoryのload_document / save_documentへ直接渡します。追加のアダプターは不要です。詳細は[整合性と移行](INTERFACE_CONSISTENCY.md)を参照してください。
-版は保存内容、拡張子はSerializerを選びます。版指定だけで拡張子やファイル名は変更しません。
-別名保存が基本で、既存ファイルの上書きには従来どおりoverwrite=Trueが必要です。
-
-config 0→Config.version→V1 JSONL→V0別名保存に絞った実行例は[版キー名のサンプル](VERSION_KEY_NAMES.md)を参照してください。コードはexamples/version_key_names.pyです。
-
-YAMLのルートlist、メタ付き一覧、V2/V3だけの版変換は[YAML Rowsの使い方](YAML_ROWS.md)を参照してください。実行例はexamples/yaml_rows.pyです。
-
-j.csvのNUMBER/COUNT二表と末尾Flagを扱い、V1の混在JSONLへ変換する例は[専用CSVと版変換](NUMBER_COUNT_CSV.md)を参照してください。
+実行例：[単一・混在・版なしBlockRows](../examples/versioned_block_rows.py)、[CSVとJSONL](../examples/versioned_csv.py)、[二種類の表と末尾Flag](../examples/number_count_csv.py)。

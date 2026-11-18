@@ -33,7 +33,10 @@ class PositionalCaptureSerializer:
     def supports_document_merge(self) -> bool:
         return False
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> ModelValue:
         """ 位置でキーを付けるだけに留め、旧項目の改名や単位変更はキャストへ渡す。
         """
         lines = [line for line in serialized_text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
@@ -60,9 +63,12 @@ class PositionalCaptureSerializer:
 
         return model_binding.restore_value({"version": version, "device": header[1], "rows": rows})
 
-    def dumps(
-        self, value: ModelValue, model_binding: ModelBinding[ModelValue], *,
-        existing_text: str | None = None, template_text: str | None = None,
+    def dumps(self,
+        value: ModelValue,
+        model_binding: ModelBinding[ModelValue],
+        *,
+        existing_text: str | None = None,
+        template_text: str | None = None,
     ) -> str:
         raise ConfigurationError("架空CAPTURE入力は読取専用です。KV/JSONの出力先を別途指定してください")
 
@@ -74,7 +80,9 @@ class CaptureCsvFormat:
     ファイルを開かず、Repositoryが一度取得した文字列を解析する。
     """
 
-    def decode(self, text: str) -> tuple[RawDocument, RawDocument]:
+    def decode(self,
+        text: str,
+    ) -> tuple[RawDocument, RawDocument]:
         """ 件数で位置を求め、マーカーでも照合してから後半へ進む。
         """
         try:
@@ -136,7 +144,10 @@ class CaptureCsvFormat:
         csv.writer(output, lineterminator="\n").writerows(records)
         return output.getvalue()
 
-    def encode(self, first: RawDocument, second: RawDocument) -> str:
+    def encode(self,
+        first: RawDocument,
+        second: RawDocument,
+    ) -> str:
         """ 全体の新規出力用。部分更新は行わず、数と列構成を再生成して照合する。
         """
         try:
@@ -145,10 +156,14 @@ class CaptureCsvFormat:
             raise SerializationError("channel_countが必要です") from error
         if count <= 0:
             raise SerializationError("channel_countは1以上です")
+
+        # 先頭ヘッダのチャネル数から下段の列を決め、上段と下段をそれぞれCSVとして生成する。
         channels = tuple(f"channel_{i + 1}" for i in range(count))
         binding = ModelBinding[dict[str, Any]](dict)
         first_text = CsvSerializer(options=CsvOptions(columns=("time", "value"))).dumps(first.rows, binding)
         second_text = CsvSerializer(options=CsvOptions(header=False, columns=channels)).dumps(second.rows, binding)
+
+        # 出力する実データの件数へメタを揃え、二段をつなぐマーカーとともに文書を再構成する。
         first_meta = {**first.metadata, "number": len(first.rows)}
         second_meta = {key: value for key, value in second.metadata.items() if key != "channel_count"}
         second_meta["number"] = len(second.rows)
@@ -166,7 +181,11 @@ class CaptureSectionSerializer:
     """ 共通の文法から指定した表だけを返す。キャッシュや他Repositoryの状態に依存しない。
     """
 
-    def __init__(self, section: Literal["first", "second"], *, format_reader: CaptureCsvFormat | None = None):
+    def __init__(self,
+        section: Literal["first", "second"],
+        *,
+        format_reader: CaptureCsvFormat | None = None,
+    ):
         if section not in {"first", "second"}:
             raise ConfigurationError("sectionはfirst / secondです")
         self._section = section
@@ -176,26 +195,40 @@ class CaptureSectionSerializer:
     def encoding(self) -> str:
         return "utf-8"
 
-    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
+    def validate_model_configuration(self,
+        model_binding: ModelBinding[ModelValue],
+    ):
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("CAPTURE CSVの表は同じ行モデルに揃えてください")
 
-    def loads_document(
-        self, serialized_text: str, model_binding: ModelBinding[ModelValue],
+    def loads_document(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
     ) -> RowsDocument[dict[str, Any], ModelValue]:
         self.validate_model_configuration(model_binding)
+
+        # 共通の二段解析を通した後で、選択した段のメタと行だけを返す。
         sections = self._format.decode(serialized_text)
         selected = sections[0 if self._section == "first" else 1]
         return RowsDocument(selected.metadata, [model_binding.restore_value(row) for row in selected.rows])
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> list[ModelValue]:
         return self.loads_document(serialized_text, model_binding).rows
 
-    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
+    def dumps(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+    ) -> str:
         raise ConfigurationError("一方の表だけでは保存できません。CaptureCsvFileSerializerで全体を保存してください")
 
-    def dumps_document(
-        self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue], *, metadata: dict[str, Any],
+    def dumps_document(self,
+        rows: Sequence[ModelValue],
+        model_binding: ModelBinding[ModelValue],
+        *,
+        metadata: dict[str, Any],
     ) -> str:
         return self.dumps(rows, model_binding)
 
@@ -212,23 +245,33 @@ class CaptureCsvFileSerializer:
     def supports_document_merge(self) -> bool:
         return False
 
-    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
+    def loads(self,
+        serialized_text: str,
+        model_binding: ModelBinding[ModelValue],
+    ) -> ModelValue:
         first, second = CaptureCsvFormat().decode(serialized_text)
-        return model_binding.restore_value({
-            "first": {"metadata": first.metadata, "rows": first.rows},
-            "second": {"metadata": second.metadata, "rows": second.rows},
-        })
+        return model_binding.restore_value(
+            {
+                "first": {"metadata": first.metadata, "rows": first.rows},
+                "second": {"metadata": second.metadata, "rows": second.rows},
+            },
+        )
 
-    def dumps(
-        self, value: ModelValue, model_binding: ModelBinding[ModelValue], *,
-        existing_text: str | None = None, template_text: str | None = None,
+    def dumps(self,
+        value: ModelValue,
+        model_binding: ModelBinding[ModelValue],
+        *,
+        existing_text: str | None = None,
+        template_text: str | None = None,
     ) -> str:
         if existing_text is not None or template_text is not None:
             raise ConfigurationError("CAPTURE CSVの部分マージは未対応です")
         data = model_binding.to_dict(value, by_alias=False)
         try:
             first, second = data["first"], data["second"]
-            return CaptureCsvFormat().encode(RowsDocument(first["metadata"], first["rows"]),
-                                             RowsDocument(second["metadata"], second["rows"]))
+            return CaptureCsvFormat().encode(
+                RowsDocument(first["metadata"], first["rows"]),
+                RowsDocument(second["metadata"], second["rows"]),
+            )
         except (KeyError, TypeError) as error:
             raise SerializationError("first/secondそれぞれにmetadataとrowsが必要です") from error
