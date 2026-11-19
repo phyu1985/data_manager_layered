@@ -18,3 +18,5 @@ FileServiceはモデルの中身やSerializerの設定を解釈せず、型付�
 RowsFileServiceなどの旧窓口も維持しています。ただしRowsFileService.appendはJSONL直接追記専用で、通常・版付きRepositoryのappendとは別です。新しいメタ付き処理はRepositoryのload_document / save_documentを直接使います。
 
 実行例：[application_services.py](../examples/application_services.py)、[versioned_files.py](../examples/versioned_files.py)。現在のアプリ側のまとめ方は[AnalysisFiles](ANALYSIS_STORAGE.md)、旧名の整理は[I/Fと互換名](INTERFACE_CONSISTENCY.md)を参照してください。
+
+暗号化のpassword引数は旧FileServiceから中継しません。[暗号化入出力](ENCRYPTION.md)にはRepository / Filesを使用してください。

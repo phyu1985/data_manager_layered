@@ -29,10 +29,7 @@ class Event(BaseModel):
     message: str
 
 
-def create_mixed_repository(
-    base_directory: Path,
-    **repository_options: Any,
-) -> RowsRepository[User | Event]:
+def create_mixed_repository(base_directory: Path, **repository_options: Any) -> RowsRepository[User | Event]:
     return RowsRepository[User | Event](model=(User, Event), base_directory=base_directory, **repository_options)
 
 
@@ -211,10 +208,7 @@ def test_invalid_payload_is_validated_without_casting_it_into_model(tmp_path):
 
 
 @pytest.mark.parametrize("tag", ["Unknown", None, 3])
-def test_unknown_or_invalid_tag_is_rejected(
-    tmp_path,
-    tag,
-):
+def test_unknown_or_invalid_tag_is_rejected(tmp_path, tag):
     repository = create_mixed_repository(tmp_path)
     repository.save("bad.jsonl", [])
     with (tmp_path / "bad.jsonl").open("a") as stream:
@@ -280,10 +274,7 @@ def test_append_creates_and_preserves_one_header(tmp_path):
 
 
 @pytest.mark.parametrize("suffix", [b"", b"\n", b"\n\n  ", b"\r\n\r\n"])
-def test_append_handles_missing_newline_and_trailing_blank_lines(
-    tmp_path,
-    suffix,
-):
+def test_append_handles_missing_newline_and_trailing_blank_lines(tmp_path, suffix):
     repository = create_mixed_repository(tmp_path)
     repository.save("events.jsonl", [User(id="u")])
     path = tmp_path / "events.jsonl"
@@ -311,10 +302,7 @@ def test_invalid_append_batch_does_not_partially_write(tmp_path):
 
 
 @pytest.mark.parametrize("tail", [b'{"type":', b'{"type":"Unknown","id":"x"}', b'\xff'])
-def test_partial_or_invalid_tail_is_rejected_without_modification(
-    tmp_path,
-    tail,
-):
+def test_partial_or_invalid_tail_is_rejected_without_modification(tmp_path, tail):
     repository = create_mixed_repository(tmp_path)
     repository.save("events.jsonl", [User(id="u")])
     path = tmp_path / "events.jsonl"
@@ -417,10 +405,7 @@ with temporary_lock(target.with_name(target.name + '.lock'), timeout_seconds=0,
     assert not cleaned.remaining
     assert not list(tmp_path.rglob("*.lock"))
 
-def test_atomic_replace_failure_preserves_original_and_cleans_temp(
-    tmp_path,
-    monkeypatch,
-):
+def test_atomic_replace_failure_preserves_original_and_cleans_temp(tmp_path, monkeypatch):
     repository = ObjectRepository(model=User, base_directory=tmp_path)
     repository.save("user.json", User(id="old"))
 
@@ -487,10 +472,7 @@ def test_unregistered_subclass_and_unsupported_format_are_rejected(tmp_path):
 
 
 @pytest.mark.parametrize("value", [float("nan"), object()])
-def test_invalid_json_value_does_not_create_file(
-    tmp_path,
-    value,
-):
+def test_invalid_json_value_does_not_create_file(tmp_path, value):
     repository = ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path)
     with pytest.raises(SerializationError):
         repository.save("invalid.json", {"value": value})

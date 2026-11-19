@@ -51,11 +51,7 @@ def validate_hdf5_name(name: str):
         raise SerializationError("HDF5の項目名は空でなく、/やNULを含まない単独の名前が必要です")
 
 
-def write_metadata(
-    parent: Any,
-    name: str,
-    metadata: dict[str, Any],
-):
+def write_metadata(parent: Any, name: str, metadata: dict[str, Any]):
     """ メタを属性へ保存する。attrsで表現できない構造は名前付きJSON datasetへ残す。
     """
     h5py = get_h5py()
@@ -117,10 +113,7 @@ def _attribute_value(value: Any) -> Any:
     return value
 
 
-def read_metadata(
-    parent: Any,
-    name: str,
-) -> dict[str, Any]:
+def read_metadata(parent: Any, name: str) -> dict[str, Any]:
     """ attrsと構造メタを合わせて辞書へ戻す。従来のJSONメタdatasetも読める。
     """
     h5py = get_h5py()

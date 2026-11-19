@@ -42,19 +42,14 @@ class NumberCountCsvSerializer:
     def encoding(self) -> str:
         return "utf-8"
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         """ 版変換前のdict用Repositoryへ接続する。
         """
         if model_binding.data_mode != "dict":
             raise ConfigurationError("NumberCountCsvSerializerはV0のdict用です。モデル復元にはVersionedRowsRepositoryを組み合わせてください")
 
     @staticmethod
-    def _integer(
-        value: object,
-        label: str,
-    ) -> int:
+    def _integer(value: object, label: str) -> int:
         """ 整数表記だけを受け入れ、boolや小数を黙って整数へ変えない。
         """
         if type(value) is int:
@@ -68,9 +63,7 @@ class NumberCountCsvSerializer:
                     pass
         raise SerializationError(f"{label}は整数が必要です")
 
-    def _prepare_metadata(self,
-        metadata: dict[str, Any],
-    ) -> dict[str, Any]:
+    def _prepare_metadata(self, metadata: dict[str, Any]) -> dict[str, Any]:
         """ V0の制御項目を確認し、NoneのFlagだけを省略したコピーを返す。
         """
         # この形式で使う制御項目だけを受け付け、別版のメタをそのまま書き込まない。
@@ -202,10 +195,7 @@ class NumberCountCsvSerializer:
                 raise SerializationError("Flagの後に余分なデータがあります")
         return RowsDocument(metadata=metadata, rows=[model_binding.restore_value(row) for row in rows])
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         """ 本文だけを利用する場合も、メタと件数の確認は行う。
         """
         return self.loads_document(serialized_text, model_binding).rows
@@ -250,10 +240,7 @@ class NumberCountCsvSerializer:
             output.write(f"Flag: {metadata['Flag']}\n")
         return output.getvalue()
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         """ この形式は件数メタが必要なため、文書保存を要求する。
         """
         raise ConfigurationError("number/countを含むメタが必要です。save_documentを使用してください")

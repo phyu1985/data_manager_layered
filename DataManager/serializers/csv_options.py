@@ -87,42 +87,25 @@ class CsvHeaderField:
             validate_header_separator(self.separator)
 
     @classmethod
-    def value_only(cls,
-        name: str,
-        *,
-        prefix: str = "",
-    ) -> CsvHeaderField:
+    def value_only(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
         """ 名前のない値へキーを与える。
         """
         return cls(name, separator=None, prefix=prefix)
 
     @classmethod
-    def compact(cls,
-        name: str,
-        *,
-        prefix: str = "",
-    ) -> CsvHeaderField:
+    def compact(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
         """ version0のような連結した名前と値を読む。
         """
         return cls(name, separator="", prefix=prefix)
 
     @classmethod
-    def whitespace(cls,
-        name: str,
-        *,
-        prefix: str = "",
-    ) -> CsvHeaderField:
+    def whitespace(cls, name: str, *, prefix: str = "") -> CsvHeaderField:
         """ version 0のような空白区切りを読む。
         """
         return cls(name, separator=" ", prefix=prefix)
 
     @classmethod
-    def separated(cls,
-        name: str,
-        separator: str = ":",
-        *,
-        prefix: str = "",
-    ) -> CsvHeaderField:
+    def separated(cls, name: str, separator: str = ":", *, prefix: str = "") -> CsvHeaderField:
         """ count: 2のような記号区切りを読む。
         """
         return cls(name, separator=separator, prefix=prefix)

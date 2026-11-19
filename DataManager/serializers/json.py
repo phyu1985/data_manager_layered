@@ -67,12 +67,7 @@ def parse_json_object(serialized_text: str) -> dict[str, Any]:
     return cast(dict[str, Any], parsed_value)
 
 
-def serialize_json_object(
-    data: dict[str, Any],
-    *,
-    ensure_ascii: bool,
-    indent: int | None,
-) -> str:
+def serialize_json_object(data: dict[str, Any], *, ensure_ascii: bool, indent: int | None) -> str:
     """ 辞書をJSON文字列へ変換し、表現できない値を失敗として伝える。
     """
     # 任意のPython値を文字列へ補正すると復元不能になるため、表現できない値はエラーにする。
@@ -93,10 +88,7 @@ class JsonSerializer:
     出力設定を保持し、Repositoryでの既定値の重複を防ぐ。
     """
 
-    def __init__(self,
-        *,
-        dump_options: JsonDumpOptions | None = None,
-    ):
+    def __init__(self, *, dump_options: JsonDumpOptions | None = None):
         """ 専用の出力設定を保持し、省略時だけSerializer自身の既定値を使う。
         """
         self._dump_options = dump_options or JsonDumpOptions()
@@ -132,10 +124,7 @@ class JsonSerializer:
             indent=self._dump_options.indent,
         ) + "\n"
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> ModelValue:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
         """ JSON文字列から、指定型のモデルまたはdictを復元する。
         """
         data = parse_json_object(serialized_text)

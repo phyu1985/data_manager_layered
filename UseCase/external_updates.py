@@ -18,11 +18,7 @@ class ExternalUpdater:
     再試行できるよう、接続先の関数は繰り返しても重複登録しない実装にする。
     """
 
-    def __init__(self,
-        workspace: AnalysisWorkspace,
-        *,
-        targets: Mapping[str, ExternalWriter],
-    ):
+    def __init__(self, workspace: AnalysisWorkspace, *, targets: Mapping[str, ExternalWriter]):
         if not targets or any(not name for name in targets):
             raise ValueError("名前付きの外部反映先を一つ以上指定してください")
 

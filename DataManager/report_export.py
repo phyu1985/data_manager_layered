@@ -18,10 +18,5 @@ class ReportExportService:
     ):
         self._repository = ReportRepository(directory, excel_writer=excel_writer)
 
-    def export(self,
-        path: str | Path,
-        rows: Sequence[ReportRow],
-        *,
-        overwrite: bool = False,
-    ):
+    def export(self, path: str | Path, rows: Sequence[ReportRow], *, overwrite: bool = False):
         self._repository.save(path, rows, overwrite=overwrite)

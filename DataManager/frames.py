@@ -39,11 +39,7 @@ def to_frame(
     return frame.astype(dict(dtypes)) if dtypes is not None else frame
 
 
-def from_frame(
-    frame: "pd.DataFrame",
-    *,
-    model: type[ModelValue],
-) -> list[ModelValue]:
+def from_frame(frame: "pd.DataFrame", *, model: type[ModelValue]) -> list[ModelValue]:
     """ 欠損をNoneへ揃えた後、各行をモデルで検証する。フレーム自体は変更しない。
     """
     if not frame.columns.is_unique or any(not isinstance(column, str) for column in list[object](frame.columns)):
@@ -59,10 +55,7 @@ class _RowsReader(Protocol[ModelValue]):
     """ モデルまたは辞書の一覧を読む最小契約。
     """
 
-    def load(self,
-        path: str | Path,
-        /,
-    ) -> list[ModelValue]:
+    def load(self, path: str | Path, /) -> list[ModelValue]:
         ...
 
 
@@ -82,9 +75,7 @@ class FrameReader(Generic[ModelValue]):
         self._columns = tuple(columns)
         self._dtypes = dict(dtypes) if dtypes is not None else None
 
-    def load(self,
-        path: str | Path,
-    ) -> "pd.DataFrame":
+    def load(self, path: str | Path) -> "pd.DataFrame":
         """ 版変換を含む読取を委譲し、宣言した列構成の表へ変換する。
         """
         rows = self._repository.load(path)

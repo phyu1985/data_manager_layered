@@ -1,46 +1,89 @@
-""" 利用者選択の模擬処理。パスは設定から取得し、一覧は操作中だけ保持する。
+""" 利用者情報を照合し、作業中のログインを共有ロックで排他する。
 """
+from collections.abc import Generator
+from contextlib import contextmanager
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from pydantic import SecretStr
+
 from DataManager.accounts import AccountFiles
 from DataManager.application_settings import ApplicationSettings
+from DataManager.errors import SerializationError
+from DataManager.login_locks import LoginConflictError as LoginConflictError, hold_login_lock
 from Domain.accounts import UserModel
 from UseCase.application_context import LoginSession
 
 
+class LoginAuthenticationError(ValueError):
+    """ 指定された利用者と入力パスワードの組で認証できなかった。
+    """
+
+
+def hash_password(password: SecretStr) -> str:
+    """ CSVのpassword_hash列に保存するArgon2idの文字列を作る。
+    """
+    if not password:
+        raise ValueError("空のパスワードは設定できません")
+
+    # ランダムなソルトと計算設定はライブラリが生成する文字列に含まれる。
+    return PasswordHasher().hash(password.get_secret_value())
+
+
 class LoginUseCase:
-    """ 一覧を読み、選ばれた利用者を確定する。パスワード認証はこの例の対象外。
+    """ 利用者一覧の読込をAccountFilesへ、ログインの排他を共有ロックへ委ねる。
     """
 
     def __init__(self,
         settings: ApplicationSettings,
+        *,
+        encrypted: bool = False,
+        password: str | None = None,
     ):
-        """ 共通設定のフォルダから、今回のログイン操作で選択する一覧を取得する。
+        """ 読み込む利用者ファイルと、暗号化ファイル用のパスワードを指定する。
         """
-        # 一覧はこのUseCaseの寿命だけ保持する。AppContextへFilesや一覧を持ち越さない。
-        self._users = tuple(
-            AccountFiles(settings.accounts_directory).load(),
-        )
+        self._directory = settings.accounts_directory.resolve()
+        self._files = AccountFiles(self._directory, encrypted=encrypted)
+        self._file_password = SecretStr(password) if password is not None else None
+
+    def _read_file_password(self) -> str | None:
+        return self._file_password.get_secret_value() if self._file_password is not None else None
 
     @property
     def users(self) -> tuple[UserModel, ...]:
-        """ 選択用の一覧。FilesやRepositoryは画面へ渡さない。
+        """ 画面用の識別情報だけを返す。
         """
-        return self._users
+        return tuple(account.user for account in self._files.load(password=self._read_file_password()))
 
-    def select(self,
-        user_id: str,
-    ) -> LoginSession:
-        """ 登録済みのIDだけを選ぶ。選択結果には一覧全体を持ち越さない。
+    @contextmanager
+    def open(self, user_id: str, password: SecretStr) -> Generator[LoginSession, None, None]:
+        """ 照合に成功した利用者を、呼出元のwithが終わるまでログイン状態にする。
         """
-        # 画面から渡されたIDを一覧と照合し、見つかった利用者の情報だけをSessionへ包む。
-        for user in self._users:
-            if user.user_id == user_id:
-                return LoginSession(user=user)
+        # ログインごとに最新の一覧を読み、未設定のアカウントと誤った入力は同じ応答で拒否する。
+        accounts = self._files.load(password=self._read_file_password())
+        account = next((account for account in accounts if account.user_id == user_id), None)
+        if account is None or account.password_hash is None:
+            raise LoginAuthenticationError("ユーザーIDまたはパスワードが正しくありません")
 
-        raise ValueError(f"未登録の利用者です: {user_id}")
+        try:
+            PasswordHasher().verify(account.password_hash, password.get_secret_value())
+        except VerifyMismatchError:
+            raise LoginAuthenticationError("ユーザーIDまたはパスワードが正しくありません") from None
+        except (InvalidHashError, VerificationError):
+            raise SerializationError("user.csvのpassword_hashを検証できません") from None
+
+        # 認証が成功してからロックを取得し、画面遷移を含むログイン全体に保持する。
+        with hold_login_lock(self._directory, account.user_id):
+            yield LoginSession(user=account.user)
 
 
-def list_users(settings: ApplicationSettings) -> list[UserModel]:
+def list_users(
+    settings: ApplicationSettings,
+    *,
+    encrypted: bool = False,
+    password: str | None = None,
+) -> list[UserModel]:
     """ 別のUseCaseで一覧が必要になった場合は、同じ設定から改めて読む。
     """
-    # 前のログイン操作で保持した一覧は流用せず、同じパスから現在のファイル内容を取得する。
-    return AccountFiles(settings.accounts_directory).load()
+    accounts = AccountFiles(settings.accounts_directory, encrypted=encrypted).load(password=password)
+    return [account.user for account in accounts]

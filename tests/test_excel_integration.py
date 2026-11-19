@@ -8,10 +8,7 @@ from DataManager.report_export import ReportExportService
 from Domain.reporting import ReportRow
 
 
-def test_existing_excel_report_receives_common_rows(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_existing_excel_report_receives_common_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     openpyxl = pytest.importorskip("openpyxl")
     from DataManager.Excel.adapter import build_voltage_excel
     service = ReportExportService(tmp_path, excel_writer=build_voltage_excel)

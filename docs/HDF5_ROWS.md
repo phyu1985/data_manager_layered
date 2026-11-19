@@ -43,4 +43,6 @@ readings.h5
 
 appendはdatasetの直接resizeではありません。全件分のメモリと一時ファイル容量が必要です。HDF5以外の形式やVersionedRowsRepositoryでは全体を読込・cast後に範囲選択するため、同じAPIでもメモリ削減効果は異なります。
 
+encrypted=Trueの場合もファイル全体の復号が先に必要となり、直接範囲読取は使いません。[暗号化入出力](ENCRYPTION.md)を参照してください。
+
 実行例：[hdf5_rows.py](../examples/hdf5_rows.py)。波形配列のHDF5は[別の保存構造](WAVEFORM_VERSIONS.md)です。

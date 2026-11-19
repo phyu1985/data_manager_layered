@@ -246,11 +246,7 @@ def sample_g(directory: Path):
     print("g.csv", document.metadata, document.rows[0])
 
 
-def run(
-    directory: Path,
-    *,
-    pattern: str = "all",
-):
+def run(directory: Path, *, pattern: str = "all"):
     """ 指定した例だけ、または全例を実行する。入力ファイルは変更しない。
     """
     samples = {

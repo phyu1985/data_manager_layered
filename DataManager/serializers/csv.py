@@ -48,20 +48,14 @@ class CsvSerializer:
     def encoding(self) -> str:
         return self._encoding
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         """ 型判別を持たないCSVへ混在モデルを渡していないか確認する。
         """
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("CSVは単一モデルまたはdict一覧に対応します")
 
     @staticmethod
-    def _validate_columns(
-        columns: Sequence[str],
-        *,
-        field_separator: str,
-    ):
+    def _validate_columns(columns: Sequence[str], *, field_separator: str):
         """ 読込・保存で同じ列名規則を使い、階層の衝突も値の変換前に検出する。
         """
         if not columns or any(not column.strip() for column in columns) or len(set(columns)) != len(columns):
@@ -114,10 +108,7 @@ class CsvSerializer:
                 columns.append(field_path)
         return columns
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         """ 通常のCSVを生成する。メタ付きCSVはsave_documentで明示して保存する。
         """
         if self._metadata is not None:
@@ -125,10 +116,7 @@ class CsvSerializer:
 
         return self._dump_rows(rows, model_binding)
 
-    def _dump_rows(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def _dump_rows(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         """ 子dictを列へ展開し、セル値と全行の列集合を確認してCSVを生成する。
         """
         self.validate_model_configuration(model_binding)
@@ -179,10 +167,7 @@ class CsvSerializer:
         writer.writerows(flattened_rows)
         return output.getvalue()
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         """ 行だけを返す。メタも利用する場合はloads_documentを使う。
         """
         return self.loads_document(serialized_text, model_binding).rows
@@ -217,9 +202,7 @@ class CsvSerializer:
         # ヘッダを除いた本文だけを表として解釈し、同じ読取結果のメタと組にして返す。
         return RowsDocument(metadata=metadata, rows=self._load_rows(body, model_binding))
 
-    def _match_header_line(self,
-        line: str,
-    ) -> str | None:
+    def _match_header_line(self, line: str) -> str | None:
         """ 列名部分を前方照合し、付記を除いたCSVの列名宣言を返す。
         """
         options = self._read_options
@@ -252,9 +235,7 @@ class CsvSerializer:
                 pattern.append(literal)
         return expected if re.match("".join(pattern), actual) is not None else None
 
-    def _skip_leading_comments(self,
-        serialized_text: str,
-    ) -> str:
+    def _skip_leading_comments(self, serialized_text: str) -> str:
         """ 先頭の説明だけを飛ばす。列名行か最初の非コメント行で止める。
         """
         options = self._read_options
@@ -271,10 +252,7 @@ class CsvSerializer:
                 continue
             return line + stream.read()
 
-    def _load_rows(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def _load_rows(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         """ 列を階層へ戻し、各行を指定モデルまたはdictへ復元する。
         """
         self.validate_model_configuration(model_binding)

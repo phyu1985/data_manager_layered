@@ -6,10 +6,7 @@ from UseCase.end_to_end import DEFAULT_RAW, ReviewSummary, run
 from View.storage import show_cleanup
 
 
-def show_summary(
-    label: str,
-    summary: ReviewSummary,
-):
+def show_summary(label: str, summary: ReviewSummary):
     """ ファイルを増やさず、二回の判定の違いを表示する。
     """
     print(

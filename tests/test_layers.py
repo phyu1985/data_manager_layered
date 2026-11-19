@@ -93,10 +93,7 @@ print(json.dumps({'first': result.first.exceeded_count, 'second': result.second.
 
 
 @pytest.mark.parametrize("entrypoint", [["-m", "View.end_to_end"], ["main.py"]])
-def test_view_entrypoint_calls_usecase_without_install(
-    tmp_path: Path,
-    entrypoint: list[str],
-):
+def test_view_entrypoint_calls_usecase_without_install(tmp_path: Path, entrypoint: list[str]):
     environment = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
     output = tmp_path / "output"
     completed = subprocess.run(

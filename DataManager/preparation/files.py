@@ -26,15 +26,12 @@ def _read_optional(read: Callable[[], Value]) -> Value | None:
 class PreparationFiles:
     """ フォルダ一式からSessionを作り、保存時はファイルを再読して変更分だけ保存する。
 
-    読込結果は保持しない。編集権の寿命はUseCaseに任せ、保存確定時の検証だけ受け取る。
+    基準フォルダ内の対象をloadへ渡せるため、一覧用UseCaseは一つのFilesを共用できる。
+    読込結果は保持せず、編集権は保存ごとに受け取るか、従来どおり構築時に固定する。
     """
 
-    def __init__(self,
-        directory: Path,
-        *,
-        commit_guard: CommitGuard | None = None,
-    ):
-        """ 対象フォルダと、ファイルごとのモデル・版変換の担当を固定する。
+    def __init__(self, directory: Path, *, commit_guard: CommitGuard | None = None):
+        """ 基準フォルダと、ファイルごとのモデル・版変換の担当を固定する。
         """
         self._directory = directory.resolve()
         self._commit_guard = commit_guard
@@ -56,31 +53,38 @@ class PreparationFiles:
             commit_guard=commit_guard,
         )
 
-    def _path(self,
-        name: str,
-    ) -> Path:
+    def _path(self, name: str, *, directory: Path | None = None) -> Path:
         """ 一式の範囲を固定し、リンク経由でフォルダ外を参照しない。
         """
-        path = resolve_file_path(self._directory, name)
-        if not path.is_relative_to(self._directory):
+        target = self._resolve_directory(directory)
+        path = resolve_file_path(target, name)
+        if not path.is_relative_to(target):
             raise ValueError("前準備フォルダ外のファイルは参照できません")
         return path
 
-    def load(self,
-        *,
-        default_settings: Settings,
-    ) -> PreparationSession:
+    def _resolve_directory(self, directory: Path | None) -> Path:
+        """ 対象は呼出ごとに確定し、共有Filesの現在地を書き換えない。
+        """
+        target = self._directory if directory is None else resolve_file_path(self._directory, directory)
+        if not target.is_relative_to(self._directory):
+            raise ValueError("対象は基準フォルダ内に指定してください")
+        return target
+
+    def load(self, directory: Path | None = None, *, default_settings: Settings) -> PreparationSession:
         """ 必須入力を読み、ない設定だけを初期化する。ファイルはまだ作らない。
         """
+        # 一対象用は引数省略、一覧用は対象パスを渡す。同じRepositoryをそのまま使う。
+        directory = self._resolve_directory(directory)
+
         # 加工前の入力は必須。ここで読めなければ、新規の空データで処理を続けない。
-        readings = self._readings.load(self._path("readings.csv"))
+        readings = self._readings.load(self._path("readings.csv", directory=directory))
 
         # 設定と加工結果は不在を許容する。存在するファイルの破損等は、そのままエラーにする。
         settings = _read_optional(
-            lambda: self._settings.load(self._path("settings.yaml")),
+            lambda: self._settings.load(self._path("settings.yaml", directory=directory)),
         )
         measurements = _read_optional(
-            lambda: self._measurements.load(self._path("measurements.jsonl")),
+            lambda: self._measurements.load(self._path("measurements.jsonl", directory=directory)),
         )
 
         # ない設定だけをアプリの初期値で補う。コピーにより、編集が共通設定へ戻ることを防ぐ。
@@ -93,7 +97,7 @@ class PreparationFiles:
         # ファイル別の値を、一つの編集用Sessionへ集めて返す。
         # 加工結果の不在はNoneのまま持ち、作成済みの空一覧とは区別する。
         return PreparationSession(
-            directory=self._directory,
+            directory=directory,
             settings=settings.settings,
             retained_values=settings.retained_values,
             readings=readings,
@@ -102,13 +106,20 @@ class PreparationFiles:
 
     def save(self,
         session: PreparationSession,
+        *,
+        commit_guard: CommitGuard | None = None,
     ) -> tuple[str, ...]:
-        """ 編集権を持つ呼出元の要求で再比較し、保存に成功したファイル名を返す。
+        """ Sessionの対象を再比較し、保存に成功したファイル名を返す。
+
+        一覧用は保存ごとにcommit_guardを渡し、一対象用は構築時の指定を使える。
         """
-        # 読取専用のFilesや、別フォルダから来たSessionで保存を始めない。
-        if self._commit_guard is None:
+        # 一覧用は対象の編集権を毎回受け取る。構築時の権利と混ぜて上書きしない。
+        if commit_guard is not None and self._commit_guard is not None:
+            raise ValueError("commit_guardは構築時か保存時の片方で指定してください")
+        if commit_guard is None and self._commit_guard is None:
             raise RuntimeError("保存には編集中のcommit_guardが必要です")
-        if session.directory.resolve() != self._directory:
+        directory = self._resolve_directory(session.directory)
+        if commit_guard is None and directory != self._directory:
             raise ValueError("別フォルダのSessionは保存できません")
 
         # 編集後の値を再検証し、Sessionからsettings.yamlへ保存する部分を取り出す。
@@ -120,12 +131,12 @@ class PreparationFiles:
 
         # 比較の基準はキャッシュではなく、今ファイルへ保存されている値から取り直す。
         # すべての読込を済ませてから保存へ進み、読取エラーで一部だけ書き始めないようにする。
-        saved_readings = self._readings.load(self._path("readings.csv"))
+        saved_readings = self._readings.load(self._path("readings.csv", directory=directory))
         saved_settings = _read_optional(
-            lambda: self._settings.load(self._path("settings.yaml")),
+            lambda: self._settings.load(self._path("settings.yaml", directory=directory)),
         )
         saved_measurements = _read_optional(
-            lambda: self._measurements.load(self._path("measurements.jsonl")),
+            lambda: self._measurements.load(self._path("measurements.jsonl", directory=directory)),
         )
 
         # Noneは未作成の意味。既存結果をSessionから消す操作を、ファイル削除へ読み替えない。
@@ -139,7 +150,7 @@ class PreparationFiles:
                 model=dict,
                 base_directory=self._directory,
             )
-            source = raw.load(self._path("settings.yaml"))
+            source = raw.load(self._path("settings.yaml", directory=directory))
             if source.get("version", 0) != encode_settings(settings)["version"]:
                 raise ValueError("旧版の設定は上書きしません。現在版の作業用フォルダへ移して保存してください")
 
@@ -149,8 +160,14 @@ class PreparationFiles:
 
         # 設定がなければ初回保存、既存なら内容が変わった場合だけ上書きする。
         if saved_settings != settings:
-            self._settings.save(
-                self._path("settings.yaml"),
+            # 保存の権利は対象ごとに異なる。必要な書込窓口だけを、その権利で構成する。
+            # Filesと一覧の読取Repositoryは作り直さず、編集中の対象も内部変数へ保持しない。
+            settings_writer = self._settings if commit_guard is None else create_settings_repository(
+                self._directory,
+                commit_guard=commit_guard,
+            )
+            settings_writer.save(
+                self._path("settings.yaml", directory=directory),
                 settings,
                 overwrite=saved_settings is not None,
             )
@@ -158,8 +175,13 @@ class PreparationFiles:
 
         # 入力行を手修正した場合だけ、作業用コピーのreadings.csvを更新する。
         if saved_readings != current.readings:
-            self._readings.save(
-                self._path("readings.csv"),
+            readings_writer = self._readings if commit_guard is None else RowsRepository(
+                model=RawReading,
+                base_directory=self._directory,
+                commit_guard=commit_guard,
+            )
+            readings_writer.save(
+                self._path("readings.csv", directory=directory),
                 current.readings,
                 overwrite=True,
             )
@@ -167,8 +189,13 @@ class PreparationFiles:
 
         # 未加工なら結果ファイルは作らない。加工済みなら、初回または変更時だけ保存する。
         if current.measurements is not None and saved_measurements != current.measurements:
-            self._measurements.save(
-                self._path("measurements.jsonl"),
+            measurements_writer = self._measurements if commit_guard is None else RowsRepository(
+                model=Measurement,
+                base_directory=self._directory,
+                commit_guard=commit_guard,
+            )
+            measurements_writer.save(
+                self._path("measurements.jsonl", directory=directory),
                 current.measurements,
                 overwrite=saved_measurements is not None,
             )

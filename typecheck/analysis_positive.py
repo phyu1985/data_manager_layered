@@ -8,6 +8,8 @@ from DataManager.preparation.session import PreparationSession
 from DataManager.preparation.files import PreparationFiles
 from Domain.accounts import UserModel
 from Domain.models import ProcessingPresets
+from pydantic import SecretStr
+
 from UseCase.application_context import AppContext, LoginSession
 from UseCase.login import LoginUseCase, list_users
 from UseCase.preparation import PreparationEditor, build_processing_presets, build_analysis_presets
@@ -19,10 +21,7 @@ from UseCase.external_updates import ExternalUpdater
 from Domain.results import AnalysisResult, ExternalUpdateResult, ReviewSummary
 
 
-def verify_types(
-    analysis: AnalysisWorkspace,
-    updates: ExternalUpdater,
-):
+def verify_types(analysis: AnalysisWorkspace, updates: ExternalUpdater):
     assert_type(analysis.load(), AnalysisPresets)
 
     with analysis.edit() as presets:
@@ -38,15 +37,13 @@ def verify_types(
 
 
 
-def verify_application_sessions(
-    settings: ApplicationSettings,
-    directory: Path,
-):
+def verify_application_sessions(settings: ApplicationSettings, directory: Path):
     """ AppContextへ引き継いでも、SessionとPresetsの型が混ざらないことを確認する。
     """
     login = LoginUseCase(settings)
     assert_type(login.users, tuple[UserModel, ...])
-    assert_type(login.select("yamada"), LoginSession)
+    with login.open("yamada", SecretStr("example-only-password")) as session:
+        assert_type(session, LoginSession)
     assert_type(list_users(settings), list[UserModel])
     files = PreparationFiles(directory)
     assert_type(files.load(default_settings=settings.default_settings), PreparationSession)

@@ -71,4 +71,6 @@ LockCleanupReportはremovedとremainingを返し、remainingの各項目はpath 
 
 共有利用中は別端末が後からガードを作れるため、常時0件は保証しません。所有者の強制引継ぎは清掃とは別の操作です。
 
-実行例：[storage_locks.py](../examples/storage_locks.py)、[shared_editing.py](../examples/shared_editing.py)。
+`python -m examples.storage_locks` の [4] では、共有領域に作られる保存用の `.lock` のパスとJSONを表示します。同じファイルへの上書きを試し、ロック中は拒否され、解放後は同じ保存が通ることを確認します。[5] では、フォルダの編集中に残る所有者JSONを表示し、別のWorkspaceから開けるかを編集終了の前後で確認します。[実行例のコード](../examples/storage_locks.py)
+
+強制引継ぎは `python -m examples.shared_editing` で確認できます。[実行例のコード](../examples/shared_editing.py)

@@ -37,15 +37,10 @@ class NpzArraySerializer:
     """ 配列一つをNPZへ変換する。保存設定に関係なく圧縮済み・非圧縮を読み込む。
     """
 
-    def __init__(self,
-        *,
-        dump_options: ArrayDumpOptions | None = None,
-    ):
+    def __init__(self, *, dump_options: ArrayDumpOptions | None = None):
         self._dump_options = dump_options or ArrayDumpOptions()
 
-    def dumps(self,
-        value: ArrayValue,
-    ) -> bytes:
+    def dumps(self, value: ArrayValue) -> bytes:
         """ 配列を、設定した圧縮方式でバイト列へ変換する。
         """
         if not isinstance(cast(object, value), np.ndarray) or value.dtype.hasobject:
@@ -65,9 +60,7 @@ class NpzArraySerializer:
             raise SerializationError(f"NPZへ変換できません: {error}") from error
         return output.getvalue()
 
-    def loads(self,
-        serialized: bytes,
-    ) -> ArrayValue:
+    def loads(self, serialized: bytes) -> ArrayValue:
         """ 圧縮済み・非圧縮を同じ入口で読み、独立した配列を返す。
         """
         try:

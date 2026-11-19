@@ -16,10 +16,7 @@ class Event(BaseModel):
     message: str
 
 
-def examples(
-    user: User,
-    event: Event,
-):
+def examples(user: User, event: Event):
     objects = ObjectRepository(model=User, base_directory=Path("data"))
     assert_type(objects.load("user.json"), User)
     assert_type(objects.load("user.yaml"), User)

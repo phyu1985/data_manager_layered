@@ -1,8 +1,8 @@
 # 実行例一覧
 
-プロジェクト直下で`python -m ...`を実行します。入口は33個です。出力先を指定する例には未作成のディレクトリを使ってください。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できます。
+プロジェクト直下で`python -m ...`を実行します。入口は35個です。出力先を指定する例には未作成のディレクトリを使ってください。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できます。
 
-CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5はrequirements-hdf5.txt、Excelはrequirements-excel.txtが必要です。下表を一通り動かすなら追加依存も導入します。
+CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5はrequirements-hdf5.txt、暗号化はrequirements-encryption.txt、Excelはrequirements-excel.txtが必要です。下表を一通り動かすなら追加依存も導入します。
 
 | サンプル | 確認すること | 実行コマンド |
 |---|---|---|
@@ -39,6 +39,8 @@ CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5�
 | [excel_reports](../examples/excel_reports.py) | レポート行からExcel出力 | `python -m examples.excel_reports` |
 | [hdf5_rows](../examples/hdf5_rows.py) | HDF5の列・メタ・範囲読込 | `python -m examples.hdf5_rows outputs/class-map/hdf5-rows` |
 | [application_sessions](../examples/application_sessions.py) | ログイン・作業状態・Files・Presets | `python -m examples.application_sessions outputs/class-map/application-sessions` |
+| [encrypted_editing](../examples/encrypted_editing.py) | 暗号化・版変換・外部編集と再試行 | `python -m examples.encrypted_editing outputs/class-map/encrypted-editing` |
+| [batch_preparation](../examples/batch_preparation.py) | 一つのFiles・複数Session・選択と逐次加工 | `python -m examples.batch_preparation outputs/class-map/batch-preparation` |
 
 formats / excel_reportsはそれぞれoutputs配下の決まった保存先を使います。csv_comments / csv_lは入力例の読込確認が中心です。storage_locks / application_sessionsは引数を省くと一時領域で動作し、終了時に削除します。
 

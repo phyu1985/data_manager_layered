@@ -14,10 +14,7 @@ from Domain.models import AnalysisPresets
 from Domain.results import AnalysisResult
 
 
-def apply_analysis_result(
-    presets: AnalysisPresets,
-    result: AnalysisResult,
-):
+def apply_analysis_result(presets: AnalysisPresets, result: AnalysisResult):
     """ 計算時と同じ入力にだけ、解析で決めた並び順を反映する。保存は別操作。
     """
     # 計算時の入力と照合し、待ち時間中の編集へ古い結果を上書きしない。
@@ -53,11 +50,7 @@ class AnalysisWorkspace:
     edit()で渡したPresetsだけを保存対象とし、別画面の値の誤保存を防ぐ。
     """
 
-    def __init__(self,
-        directory: Path,
-        *,
-        layout: AnalysisLayout | None = None,
-    ):
+    def __init__(self, directory: Path, *, layout: AnalysisLayout | None = None):
         """ 解析フォルダと保存担当を固定する。ここでは編集を開始しない。
         """
         self._directory = directory.resolve()
@@ -75,10 +68,7 @@ class AnalysisWorkspace:
         return self._files.exists()
 
     @contextmanager
-    def edit(self,
-        *,
-        force: bool = False,
-    ) -> Generator[AnalysisPresets, None, None]:
+    def edit(self, *, force: bool = False) -> Generator[AnalysisPresets, None, None]:
         """ 読取前に編集権を取り、終了まで同じ権利を保持する。
         """
         if self._edit is not None:
@@ -97,9 +87,7 @@ class AnalysisWorkspace:
                 # 例外時も編集を閉じる。共有の所有者情報の解放はsessionへ委譲する。
                 self._edit = None
 
-    def _require_edit(self,
-        presets: AnalysisPresets,
-    ) -> AnalysisDocument:
+    def _require_edit(self, presets: AnalysisPresets) -> AnalysisDocument:
         """ 現在の編集で取得したPresetsだけを保存対象として認める。
         """
         # 保存要求が、現在の編集で渡したPresetsと同じスレッドから来たか確認する。
@@ -110,11 +98,7 @@ class AnalysisWorkspace:
         state.session.check()
         return state.document
 
-    def save_settings(self,
-        presets: AnalysisPresets,
-        *,
-        overwrite: bool = False,
-    ):
+    def save_settings(self, presets: AnalysisPresets, *, overwrite: bool = False):
         """ 編集中の設定だけを現在版で保存する。別出力はexport_settingsで明示する。
         """
         # 編集対象の一致と権利を確認してから、設定ファイルだけを更新する。
@@ -140,20 +124,14 @@ class AnalysisWorkspace:
             overwrite=overwrite,
         )
 
-    def save_measurements(self,
-        presets: AnalysisPresets,
-        *,
-        overwrite: bool = False,
-    ):
+    def save_measurements(self, presets: AnalysisPresets, *, overwrite: bool = False):
         """ 編集中の測定行だけを保存する。
         """
         self._require_edit(presets)
         self._files.save_measurements(presets, overwrite=overwrite)
 
     @contextmanager
-    def _write_guard(self,
-        path: Path,
-    ) -> Generator[None, None, None]:
+    def _write_guard(self, path: Path) -> Generator[None, None, None]:
         """ 書出し完了後の置換直前にも編集権を確認する。失効後の保存を通さない。
         """
         state = self._edit
@@ -164,11 +142,7 @@ class AnalysisWorkspace:
         with state.session.commit_guard(path):
             yield
 
-    def save_initial(self,
-        presets: AnalysisPresets,
-        *,
-        retained_values: dict[str, Any] | None = None,
-    ):
+    def save_initial(self, presets: AnalysisPresets, *, retained_values: dict[str, Any] | None = None):
         """ 初回保存にも同じ編集権と保存時検証を適用する。
         """
         if self._edit is not None:

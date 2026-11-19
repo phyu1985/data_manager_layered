@@ -144,10 +144,7 @@ def validate_lock_timeout(timeout_seconds: float):
         raise ConfigurationError("lock_timeout_secondsは有限の0以上の値を指定してください")
 
 
-def resolve_file_path(
-    base_directory: Path,
-    path: str | Path,
-) -> Path:
+def resolve_file_path(base_directory: Path, path: str | Path) -> Path:
     """ 入力パスを実際の保存先へ揃え、パス表記の違いでロックが分かれるのを防ぐ。
     """
     candidate_path = Path(path)

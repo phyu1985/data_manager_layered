@@ -31,10 +31,7 @@ def accepted(directory: Path):
     repository.save_document('data.jsonl', restored, overwrite=True)
     repository.save_document('document-copy.jsonl', restored)
 
-def accepted_two_tables(
-    directory: Path,
-    serializer: TwoTableCsvSerializer,
-):
+def accepted_two_tables(directory: Path, serializer: TwoTableCsvSerializer):
     """ 二段の行型も、文書モデルの注釈からcastなしで推論できる。
     """
     class Upper(BaseModel):

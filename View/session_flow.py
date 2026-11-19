@@ -1,38 +1,48 @@
 """ ログインから前準備・加工・解析へ遷移する同期の模擬画面。
 """
+import argparse
 from pathlib import Path
 
-from UseCase.application_context import AppContext
-from UseCase.login import LoginUseCase, list_users
+from pydantic import SecretStr
+
+from UseCase.application_context import AppContext, load_context
+from UseCase.login import LoginAuthenticationError, LoginConflictError, LoginUseCase, list_users
 from UseCase.preparation import PreparationEditor, analyze, process
-
-
-def login_screen(
-    context: AppContext,
-    user_id: str,
-):
-    """ 一覧を表示して利用者を確定する。UseCaseはこの操作中だけ保持する。
-    """
-    # 起動設定のパスから利用者一覧を読み、画面に選択候補を表示する。
-    login = LoginUseCase(context.settings)
-    print("利用者一覧:", ", ".join(user.user_id for user in login.users))
-
-    # 確定した利用者だけをAppContextへ登録し、後続の画面へ持ち越す。
-    context.login = login.select(user_id)
-    print("利用者確定:", context.login.user.name)
+from View.password_hash import read_password
 
 
 def run(
     context: AppContext,
     directory: Path,
     *,
-    user_id: str = "yamada",
+    user_id: str,
+    password: SecretStr,
+    file_password: SecretStr | None = None,
 ):
-    """ Sessionを画面間で引き継ぎ、作業終了時にだけ解放する。
+    """ ログイン中の排他を保ったまま各画面を実行し、正常終了・例外時にログアウトする。
     """
-    # 最初にログイン画面の操作を行い、その結果をAppContextへ残す。
-    login_screen(context, user_id)
+    if context.login is not None:
+        raise RuntimeError("この画面はすでにログインしています")
 
+    account_file_password = file_password.get_secret_value() if file_password is not None else None
+    login = LoginUseCase(
+        context.settings,
+        encrypted=file_password is not None,
+        password=account_file_password,
+    )
+    # 編集作業を閉じるまでは、ログイン権も画面をまたいで保持する。
+    with login.open(user_id, password) as session:
+        context.login = session
+        try:
+            print("ログイン:", session.user.name)
+            _run_preparation(context, directory, file_password=account_file_password)
+        finally:
+            context.login = None
+
+
+def _run_preparation(context: AppContext, directory: Path, *, file_password: str | None):
+    """ 前準備から再解析まで、同じ作業データを引き継いで保存する。
+    """
     # withの範囲を一画面ではなく編集作業全体にする。画面を移っても編集権は同じまま保つ。
     with PreparationEditor.open(context.settings, directory) as editor:
         # Filesが組み立てた編集データを登録し、各画面から同じSessionを参照できるようにする。
@@ -65,9 +75,41 @@ def run(
             print("同条件で再解析後の保存:", saved_files)
 
             # 別のUseCaseでも、共通設定からFilesを作り直して利用者一覧を参照できる。
-            users = list_users(context.settings)
+            users = list_users(
+                context.settings,
+                encrypted=file_password is not None,
+                password=file_password,
+            )
             print("別UseCaseで再読した利用者数:", len(users))
         finally:
-            # この例では作業全体の終了・中止で編集データを解放する。ログイン結果は残す。
-            # この後withを抜けると、Editorが使っていた編集権も解放される。
+            # 編集データを外し、withを閉じてから外側のrunでログアウトする。
             context.preparation = None
+
+
+def main():
+    """ 設定と対象を指定してログインし、同じ画面の流れを実行する。
+    """
+    parser = argparse.ArgumentParser(description="ログインして前準備から解析まで実行")
+    parser.add_argument("settings", type=Path, help="application.jsonの場所")
+    parser.add_argument("directory", type=Path, help="作業対象のフォルダ")
+    parser.add_argument("user_id", help="ログインするユーザーID")
+    parser.add_argument("--encrypted-accounts", action="store_true", help="user.csvの復号パスワードも入力")
+    arguments = parser.parse_args()
+
+    context = load_context(arguments.settings)
+    file_password = read_password("CSVの復号パスワード: ") if arguments.encrypted_accounts else None
+    password = read_password("ログインパスワード: ")
+    try:
+        run(
+            context,
+            arguments.directory,
+            user_id=arguments.user_id,
+            password=password,
+            file_password=file_password,
+        )
+    except (LoginAuthenticationError, LoginConflictError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

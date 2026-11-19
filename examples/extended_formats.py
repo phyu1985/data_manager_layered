@@ -96,11 +96,7 @@ def encode(document: RowsDocument[dict[str, Any], Measurement]) -> dict[str, Any
     return {"version": 1, "metadata": document.metadata, "rows": [row.model_dump() for row in document.rows]}
 
 
-def run(
-    output: Path,
-    *,
-    include_pandas: bool = False,
-):
+def run(output: Path, *, include_pandas: bool = False):
     """ 入力と出力の形式は別に選び、呼出側へ解析・版変換を散らさない。
     """
     output.mkdir(parents=True, exist_ok=False)

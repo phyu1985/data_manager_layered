@@ -19,12 +19,7 @@ def validate_header_separator(separator: str):
         raise ConfigurationError("ヘッダのseparatorは半角スペース、または空白のない文字列です")
 
 
-def parse_header_line(
-    line: str,
-    *,
-    separator: str,
-    multiple: bool,
-) -> dict[str, str]:
+def parse_header_line(line: str, *, separator: str, multiple: bool) -> dict[str, str]:
     """ 一行の文法を選ぶ。呼出側から直接渡せる区切り値は、この入口で確認する。
     """
     validate_header_separator(separator)
@@ -35,10 +30,7 @@ def parse_header_line(
     return _parse_pair(line.strip(), separator)
 
 
-def _parse_pair(
-    line: str,
-    separator: str,
-) -> dict[str, str]:
+def _parse_pair(line: str, separator: str) -> dict[str, str]:
     """ 一対の区切りの後ろ全体を値にして、日時・パスのコロンを保持する。
     """
     parts = line.split(None, 1) if separator == " " else line.split(separator, 1)
@@ -55,10 +47,7 @@ def _parse_pair(
     return {key: value}
 
 
-def _parse_pairs(
-    line: str,
-    separator: str,
-) -> dict[str, str]:
+def _parse_pairs(line: str, separator: str) -> dict[str, str]:
     """ 引用値と空白区切りの組を順に読み、キーの重複を拒否する。
     """
     # 次のキーを推測せず、一対ずつ消費する。値内の時刻・パスのコロンは区切らない。
@@ -98,12 +87,7 @@ def _parse_pairs(
     return values
 
 
-def dump_header(
-    metadata: dict[str, Any],
-    *,
-    separator: str,
-    prefix: str = "",
-) -> str:
+def dump_header(metadata: dict[str, Any], *, separator: str, prefix: str = "") -> str:
     """ 値を引用して一対一行で保存し、空白やコロンを含む値も復元できるようにする。
     """
     validate_header_separator(separator)

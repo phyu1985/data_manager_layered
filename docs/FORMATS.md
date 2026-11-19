@@ -25,6 +25,8 @@
 
 保存は既存ファイルを既定で置換しません。置換する場合は`overwrite=True`を明示します。base_directoryからの相対パスと絶対パスを扱えます。
 
+Object / Rowsの暗号化は構成時にencrypted=True、操作時にpasswordを指定します。詳しくは[暗号化と外部編集](ENCRYPTION.md)を参照してください。
+
 ## 形式ごとの違い
 
 | 形式 | メタ・入れ子・制約 | 詳細 |

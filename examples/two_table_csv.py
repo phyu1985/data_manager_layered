@@ -124,11 +124,7 @@ def sample_aaa(directory: Path):
     print("AAA.csv:", document.metadata, len(document.upper), len(document.lower))
 
 
-def run(
-    directory: Path,
-    *,
-    pattern: str = "all",
-):
+def run(directory: Path, *, pattern: str = "all"):
     """ 入力を変更せず、指定したパターンを未作成の出力先で実行する。
     """
     if pattern not in {"all", "AA", "AAA"}:

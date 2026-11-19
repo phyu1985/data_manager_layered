@@ -107,11 +107,7 @@ def create_repository(directory: Path) -> VersionedRowsRepository[TableMetadata,
     )
 
 
-def make_document(
-    rows: list[TableRow],
-    *,
-    flag: int | None,
-) -> RowsDocument[TableMetadata, TableRow]:
+def make_document(rows: list[TableRow], *, flag: int | None) -> RowsDocument[TableMetadata, TableRow]:
     """ 編集後の件数を一か所で揃え、どの形式にも同じメタで保存する。
     """
     metadata = TableMetadata(

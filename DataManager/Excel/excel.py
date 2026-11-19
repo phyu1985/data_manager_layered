@@ -21,10 +21,7 @@ LINE = Side(style="thin", color=GRAY)
 TABLE_BORDER = Border(left=LINE, right=LINE, top=LINE, bottom=LINE)
 
 
-def _set_value(
-    cell,
-    value,
-):
+def _set_value(cell, value):
     """ 出力値を書き込み、業務データの数式注入を防ぐ。
     """
     cell.value = value
@@ -50,21 +47,14 @@ def render_code(data: WorkbookData) -> Workbook:
     return wb
 
 
-def _style_header(
-    cell,
-    *,
-    dark: bool = False,
-):
+def _style_header(cell, *, dark: bool = False):
     cell.fill = PatternFill("solid", fgColor=BLUE if dark else PALE)
     cell.font = Font(name="Meiryo", size=10, bold=True, color="FFFFFF" if dark else BLUE)
     cell.alignment = Alignment(horizontal="center", vertical="center")
     cell.border = TABLE_BORDER
 
 
-def _render_code_sheet(
-    ws: Worksheet,
-    sheet: SheetData,
-):
+def _render_code_sheet(ws: Worksheet, sheet: SheetData):
     """ 共通情報・二段見出し・明細を順に置き、最後に表示と印刷設定を整える。
     """
     # 上部の共通情報を先に描画し、その下に表の見出しと明細を配置する。
@@ -194,11 +184,7 @@ def _check_empty(
             raise ReportError(f"シート '{ws.title}' の拡張先にセル結合があります: {merged}")
 
 
-def _render_template_sheet(
-    ws: Worksheet,
-    sheet: SheetData,
-    place: Placement,
-):
+def _render_template_sheet(ws: Worksheet, sheet: SheetData, place: Placement):
     """ Item見本を横に、Record見本を下に展開してから値を上書きする。
     """
     block_width = len(place.item_cols)
@@ -284,11 +270,7 @@ def _render_template_sheet(
     ws.sheet_view.showGridLines = False
 
 
-def render_template(
-    wb: Workbook,
-    data: WorkbookData,
-    placements: dict[str, Placement],
-) -> Workbook:
+def render_template(wb: Workbook, data: WorkbookData, placements: dict[str, Placement]) -> Workbook:
     """ 検証済みの配置へ各シートを描画し、設定専用シートを除いて返す。
     """
     for sheet in data.sheets:

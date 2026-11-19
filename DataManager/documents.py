@@ -22,10 +22,7 @@ class RowsDocument(Generic[MetadataValue, ModelValue]):
 
 
 
-def normalize_row_slice(
-    row_slice: slice | None,
-    count: int,
-) -> slice:
+def normalize_row_slice(row_slice: slice | None, count: int) -> slice:
     """ 行範囲を正のstepへ揃える。HDF5と通常一覧で同じ選択規則を使う。
     """
     if row_slice is None:

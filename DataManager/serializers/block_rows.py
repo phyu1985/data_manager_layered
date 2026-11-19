@@ -48,20 +48,13 @@ class BlockRow:
                 raise ConfigurationError("保存見出しは列数に合う空欄・改行・重複のない一覧です")
 
     @classmethod
-    def root(cls,
-        *columns: str,
-        header: tuple[str, ...] | None = None,
-    ) -> BlockRow:
+    def root(cls, *columns: str, header: tuple[str, ...] | None = None) -> BlockRow:
         """ モデル直下へ対応付ける行を宣言する。
         """
         return cls(columns, header=header)
 
     @classmethod
-    def items(cls,
-        target: str,
-        *columns: str,
-        header: tuple[str, ...] | None = None,
-    ) -> BlockRow:
+    def items(cls, target: str, *columns: str, header: tuple[str, ...] | None = None) -> BlockRow:
         """ 指定したモデル内の一覧へ、一要素を追加する行を宣言する。
         """
         if not target:
@@ -148,9 +141,7 @@ class BlockRowsFormat:
     """ マーカー・CSVセル・行構成を扱い、業務モデルの構造は解釈しない。
     """
 
-    def __init__(self,
-        options: BlockRowsOptions,
-    ):
+    def __init__(self, options: BlockRowsOptions):
         self._options = options
 
     @staticmethod
@@ -161,18 +152,13 @@ class BlockRowsFormat:
             raise SerializationError("列定義の行・項目に空欄や重複があります")
 
     @staticmethod
-    def _validate_record(
-        groups: Sequence[Sequence[str]],
-        record: Sequence[Sequence[object]],
-    ):
+    def _validate_record(groups: Sequence[Sequence[str]], record: Sequence[Sequence[object]]):
         """ 合計数だけでなく各行の列数を照合し、位置ずれを防ぐ。
         """
         if [len(group) for group in groups] != [len(row) for row in record]:
             raise SerializationError("レコードの各行の列数が列定義と一致しません")
 
-    def loads(self,
-        text: str,
-    ) -> BlockDocument:
+    def loads(self, text: str) -> BlockDocument:
         """ マーカーと行構成で各レコードを確定し、終端方式に応じてEOFを扱う。
         """
         options = self._options
@@ -239,10 +225,7 @@ class BlockRowsFormat:
 
         return BlockDocument(groups, records)
 
-    def dumps(self,
-        groups: Sequence[Sequence[str]],
-        records: Sequence[Sequence[Sequence[Any]]],
-    ) -> str:
+    def dumps(self, groups: Sequence[Sequence[str]], records: Sequence[Sequence[Sequence[Any]]]) -> str:
         """ 行構成を照合し、指定した開始側・終了側へマーカーを置く。
         """
         self.validate_columns(groups)
@@ -298,10 +281,7 @@ class BlockRowsSerializer:
     """ 各行をモデル直下または指定の一覧へまとめ、文法処理はBlockRowsFormatへ委譲する。
     """
 
-    def __init__(self,
-        *,
-        options: BlockRowsOptions | None = None,
-    ):
+    def __init__(self, *, options: BlockRowsOptions | None = None):
         self._options = options or BlockRowsOptions()
         self._format = BlockRowsFormat(self._options)
 
@@ -309,15 +289,11 @@ class BlockRowsSerializer:
     def encoding(self) -> str:
         return "utf-8"
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("複数行形式は混在モデルに対応しません")
 
-    def _row_targets(self,
-        groups: Sequence[Sequence[str]],
-    ) -> tuple[str | None, ...]:
+    def _row_targets(self, groups: Sequence[Sequence[str]]) -> tuple[str | None, ...]:
         """ 行と所属先を照合し、同じ辞書へ入るキーの衝突を拒否する。
         """
         # 宣言した行は設定生成時に整合済み。ファイル由来の列だけをここで対応付ける。
@@ -374,10 +350,7 @@ class BlockRowsSerializer:
 
         return RowsDocument(metadata=metadata, rows=rows)
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         return self.loads_document(serialized_text, model_binding).rows
 
     def dumps_document(self,
@@ -397,10 +370,7 @@ class BlockRowsSerializer:
         header = dump_header_text(metadata, self._options.metadata, self._options.delimiter)
         return header + self._dump_rows(rows, model_binding)
 
-    def _list_values(self,
-        values: dict[str, Any],
-        counts: Counter[str],
-    ) -> dict[str, list[object]]:
+    def _list_values(self, values: dict[str, Any], counts: Counter[str]) -> dict[str, list[object]]:
         """ 一覧の要素数を行定義と照合し、不足や余剰を黙って補正しない。
         """
         lists: dict[str, list[object]] = {}
@@ -414,16 +384,10 @@ class BlockRowsSerializer:
             lists[target] = items
         return lists
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         return self.dumps_document(rows, model_binding, metadata={})
 
-    def _dump_rows(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def _dump_rows(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         """ 直下の値と一覧要素を列定義の順へ展開し、文書全体を生成する。
         """
         self.validate_model_configuration(model_binding)

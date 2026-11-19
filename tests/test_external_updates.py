@@ -25,10 +25,7 @@ def test_failure_does_not_undo_saved_data_and_selective_retry_does_not_duplicate
     database: dict[str, float] = {}
     attempts = 0
 
-    def update_database(
-        directory: Path,
-        snapshot: AnalysisPresets,
-    ):
+    def update_database(directory: Path, snapshot: AnalysisPresets):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
@@ -64,17 +61,11 @@ def test_refresh_uses_saved_values_without_discarding_unsaved_edits(tmp_path: Pa
     application.save_initial(create_presets())
     received: list[float] = []
 
-    def modifying_target(
-        directory: Path,
-        snapshot: AnalysisPresets,
-    ):
+    def modifying_target(directory: Path, snapshot: AnalysisPresets):
         received.append(snapshot.threshold)
         snapshot.threshold = -1
 
-    def other_target(
-        directory: Path,
-        snapshot: AnalysisPresets,
-    ):
+    def other_target(directory: Path, snapshot: AnalysisPresets):
         received.append(snapshot.threshold)
 
     service = ExternalUpdater(application, targets={"first": modifying_target, "second": other_target})

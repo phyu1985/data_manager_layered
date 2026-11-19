@@ -20,12 +20,7 @@ class ReportRepository:
         self._rows_repository = RowsRepository(model=ReportRow, base_directory=directory)
         self._excel_writer = excel_writer
 
-    def save(self,
-        path: str | Path,
-        rows: Sequence[ReportRow],
-        *,
-        overwrite: bool = False,
-    ):
+    def save(self, path: str | Path, rows: Sequence[ReportRow], *, overwrite: bool = False):
         """ 同じ明細を形式別の出力先へ渡す。対応しない形式は保存前に拒否する。
         """
         destination = resolve_file_path(self._directory, path)

@@ -7,11 +7,7 @@ from typing import Any, cast
 from DataManager.errors import ConfigurationError, SerializationError
 
 
-def flatten_fields(
-    data: dict[str, Any],
-    *,
-    separator: str,
-) -> dict[str, Any]:
+def flatten_fields(data: dict[str, Any], *, separator: str) -> dict[str, Any]:
     """ 辞書の階層を展開する。空の辞書と配列は値として残す。
     """
     if not separator:
@@ -20,10 +16,7 @@ def flatten_fields(
     flattened_fields: dict[str, Any] = {}
     ancestor_ids: set[int] = set()
 
-    def visit_fields(
-        nested_fields: dict[object, Any],
-        parent_path: str,
-    ):
+    def visit_fields(nested_fields: dict[object, Any], parent_path: str):
         # 循環参照を延々と展開せず、保存前に理由の分かるエラーにする。
         if id(nested_fields) in ancestor_ids:
             raise SerializationError("辞書の循環参照は階層フィールドへ展開できません")
@@ -47,11 +40,7 @@ def flatten_fields(
     return flattened_fields
 
 
-def unflatten_fields(
-    flattened_fields: dict[str, Any],
-    *,
-    separator: str,
-) -> dict[str, Any]:
+def unflatten_fields(flattened_fields: dict[str, Any], *, separator: str) -> dict[str, Any]:
     """ 区切り付きフィールド名を辞書へ戻し、葉と親の衝突を拒否する。
     """
     if not separator:

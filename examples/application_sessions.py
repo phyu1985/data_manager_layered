@@ -4,15 +4,53 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from pydantic import SecretStr
+
+from DataManager.accounts import AccountFiles, AccountRecord
 from DataManager.application_settings import ApplicationSettings
 from DataManager.preparation.files import PreparationFiles
 from DataManager.repositories import ObjectRepository, RowsRepository
 from DataManager.storage import Storage
-from Domain.accounts import UserModel
 from Domain.models import Settings
 from Domain.raw import RawReading
 from UseCase.application_context import load_context
+from UseCase.login import LoginAuthenticationError, LoginConflictError, LoginUseCase, hash_password
 from View.session_flow import run
+
+
+def check_login(settings: ApplicationSettings, password: SecretStr):
+    """ 認証の拒否、ログイン中の競合、解放後と例外後の再ログインを確認する。
+    """
+    first = LoginUseCase(settings)
+    second = LoginUseCase(settings)
+    try:
+        with second.open("yamada", SecretStr("wrong-example-password")):
+            raise AssertionError("誤ったパスワードでログインできました")
+    except LoginAuthenticationError:
+        print("誤ったパスワードでのログインを拒否しました")
+
+    with first.open("yamada", password):
+        lock, = (settings.accounts_directory / "login_locks").glob("*.lock")
+        print("ログイン中のロック:", lock.relative_to(settings.accounts_directory))
+        try:
+            with second.open("yamada", password):
+                raise AssertionError("同じユーザーが二重ログインできました")
+        except LoginConflictError as error:
+            print("同じユーザーの二度目のログイン:", error)
+        with second.open("sato", password) as session:
+            assert session.user.role == "reviewer"
+            print("別のユーザーでは同時にログインできました")
+
+    try:
+        with second.open("yamada", password) as session:
+            assert session.user.user_id == "yamada"
+            assert lock.exists()
+            print("ログアウト後は同じ.lockファイルでログインできました")
+            raise InterruptedError("実行例で意図的に中断")
+    except InterruptedError:
+        pass
+    with first.open("yamada", password):
+        print("例外による終了後も再ログインできました")
 
 
 def sample(directory: Path):
@@ -25,13 +63,14 @@ def sample(directory: Path):
 
     # ログイン画面で参照する架空の利用者一覧を、accounts/user.csvへ保存する。
     accounts = directory / "accounts"
-    RowsRepository(model=UserModel, base_directory=accounts).save(
-        "user.csv",
-        [
-            UserModel(user_id="yamada", name="山田 太郎", role="operator"),
-            UserModel(user_id="sato", name="佐藤 花子", role="reviewer"),
-        ],
-    )
+    password = SecretStr("example-only-password")
+    users = [
+        AccountRecord(user_id="yamada", name="山田 太郎", role="operator", password_hash=hash_password(password)),
+        AccountRecord(user_id="sato", name="佐藤 花子", role="reviewer", password_hash=hash_password(password)),
+    ]
+    assert users[0].password_hash != users[1].password_hash
+    AccountFiles(accounts).save(users)
+    assert password.get_secret_value() not in (accounts / "user.csv").read_text(encoding="utf-8-sig")
 
     # 加工前の必須入力を、datasets/sample01/readings.csvへ保存する。
     # 設定と加工結果はまだ作らず、Filesが不在を補完・保持する流れも確認する。
@@ -57,18 +96,19 @@ def sample(directory: Path):
 
     # ログイン→前準備→加工→解析の模擬画面を実行する。
     # 各UseCaseがSessionを編集し、明示的な保存操作でFilesへ渡す流れはView側で追える。
-    run(context, dataset)
+    check_login(context.settings, password)
+    run(context, dataset, user_id="yamada", password=password)
 
     # 一連の処理で保存した内容をFilesで再読し、結果とAppContextの状態を確認する。
     restored = PreparationFiles(dataset).load(
         default_settings=context.settings.default_settings,
     )
-    assert context.login is not None and context.login.user.user_id == "yamada"
+    assert context.login is None
     assert context.preparation is None
     assert context.settings.default_settings.threshold == 10
     assert restored.settings.threshold == 18 and restored.measurements is not None
     assert len(restored.measurements) == 4
-    print("作業終了後:", "ログインは保持、前準備Sessionは解放")
+    print("作業終了後:", "ログアウトし、前準備Sessionも解放")
     print("出力先:", directory.resolve())
 
 

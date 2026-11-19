@@ -16,11 +16,7 @@ from UseCase.external_updates import ExternalUpdater
 from DataManager.summary import create_summary_writer
 
 
-def run(
-    output_directory: Path,
-    *,
-    include_excel: bool = False,
-):
+def run(output_directory: Path, *, include_excel: bool = False):
     """ 実ファイルを残し、各段階の保存内容を読んで確認できるようにする。
     """
     # 例の再実行で以前の結果を壊さない。利用者が新しい保存先を選ぶ。

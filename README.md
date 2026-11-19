@@ -21,9 +21,11 @@ py -3.12 -m venv .venv
 | 目的 | 資料 |
 |---|---|
 | 構成・責務・依存方向 | [設計](docs/ARCHITECTURE.md) → [全工程](docs/WORKFLOW.md) |
+| 複数対象を一覧から逐次加工 | [一括読込・選択・保存](docs/BATCH_PREPARATION.md) |
 | 画面間で状態を渡す | [AppContext・Session・Files](docs/APPLICATION_SESSIONS.md) |
 | 読込・保存・メタのAPI | [形式とRepository](docs/FORMATS.md)、[メタ情報](docs/METADATA.md) |
 | 旧版の読込・出力 | [codecと版変換](docs/VERSIONED_CODECS.md) |
+| 暗号化・メモ帳での編集 | [暗号化と外部編集](docs/ENCRYPTION.md) |
 | 共有保存先・編集権 | [共有編集](docs/SHARED_EDITING.md) |
 | 動く例を探す | [実行例と主要クラス](docs/EXAMPLE_CLASS_MAP.md) |
 | 配置・拡張箇所 | [フォルダ構成](docs/FILE_LAYOUT.md)、[拡張方針](docs/EXTENDING.md) |
@@ -39,6 +41,7 @@ py -3.12 -m venv .venv
 | requirements-excel.txt | Excel帳票 |
 | requirements-pandas.txt | DataFrame変換 |
 | requirements-hdf5.txt | HDF5 |
+| requirements-encryption.txt | Object / Rowsの暗号化 |
 | requirements-dev.txt | 上記と検証ツールをまとめて導入 |
 
 レイヤを先頭とする絶対importを使います。起動はルートのmain.pyまたはpython -mです。

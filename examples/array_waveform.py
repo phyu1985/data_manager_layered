@@ -33,10 +33,7 @@ def read_header(stream: BinaryIO) -> WaveformHeader:
     return WaveformHeader(values=header, data_offset=4 + length)
 
 
-def write_header(
-    header: Mapping[str, Any],
-    body: bytes,
-) -> bytes:
+def write_header(header: Mapping[str, Any], body: bytes) -> bytes:
     """ 架空ヘッダを生成する。実運用では社内の正式な処理へ差し替える。
     """
     text = json.dumps({**header, "data_bytes": len(body)}, ensure_ascii=False).encode("utf-8")

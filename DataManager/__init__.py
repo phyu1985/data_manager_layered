@@ -1,5 +1,6 @@
 """ 型付き入出力・形式変換・版互換・共有編集権の公開窓口。
 """
+from DataManager.encryption import FileEncryptionError
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.documents import RowsDocument
 from DataManager.binary_repository import BinaryRepository
@@ -41,6 +42,7 @@ from DataManager.waveform import (
 )
 
 __all__ = [
+    "FileEncryptionError",
     "BinaryRepository",
     "ArrayDumpOptions",
     "ArrayValue",
@@ -120,3 +122,4 @@ __all__ = [
     "WaveformOptions",
     "WaveformRepository",
 ]
+

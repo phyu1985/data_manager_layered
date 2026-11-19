@@ -44,10 +44,7 @@ def build_analysis_presets(session: PreparationSession) -> AnalysisPresets:
     )
 
 
-def apply_presets(
-    session: PreparationSession,
-    presets: AnalysisPresets,
-):
+def apply_presets(session: PreparationSession, presets: AnalysisPresets):
     """ 完了した処理の保存対象を明示し、Sessionの該当項目へ反映する。
     """
     # 処理後の値を検証し、Sessionへ戻す設定と測定行を用意する。
@@ -95,10 +92,7 @@ class PreparationEditor:
     画面の切替では閉じず、作業完了・取消時にopenのコンテキストを閉じる。
     """
 
-    def __init__(self,
-        session: PreparationSession,
-        edit_session: EditSession,
-    ):
+    def __init__(self, session: PreparationSession, edit_session: EditSession):
         """ 今回の編集データと、その保存を許可する編集権を一組で保持する。
         """
         self._session = session
@@ -138,9 +132,7 @@ class PreparationEditor:
         """
         return self._session
 
-    def save(self,
-        session: PreparationSession,
-    ) -> tuple[str, ...]:
+    def save(self, session: PreparationSession) -> tuple[str, ...]:
         """ 現在の作業対象と権利を確認し、都度生成するFilesで差分を保存する。
         """
         # 値が同じでも、別の編集で生成されたSessionは今回の保存対象にしない。

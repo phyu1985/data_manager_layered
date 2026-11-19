@@ -5,9 +5,6 @@ from UseCase.analysis import AnalysisWorkspace
 from UseCase.external_updates import ExternalUpdater
 
 
-def invalid_calls(
-    analysis: AnalysisWorkspace,
-    updates: ExternalUpdater,
-):
+def invalid_calls(analysis: AnalysisWorkspace, updates: ExternalUpdater):
     analysis.save_settings(ProcessingPresets(threshold=1, gain=1, raw_values=[]))
     updates.refresh(presets="wrong model")

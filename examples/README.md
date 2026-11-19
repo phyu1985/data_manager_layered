@@ -5,12 +5,13 @@
 | 最初に確認すること | 例 |
 |---|---|
 | 加工・解析・再解析・帳票 | python main.py outputs/run01 |
+| 複数対象のSession・選択・逐次加工 | python -m examples.batch_preparation outputs/batch-preparation |
 | AppContext / Session / Files | python -m examples.application_sessions outputs/session-run |
 | 通常Repositoryの各形式 | python -m examples.formats |
 | メタ付き文書 | python -m examples.metadata outputs/metadata |
 | 版変換とcodec | python -m examples.versioned_codecs outputs/codecs |
 | CSVの変則入力 | csv_layouts / csv_comments / csv_l / two_table_csv / number_count_csv |
-| 共有編集と後始末 | storage_locks / shared_editing |
+| `.lock` の内容・保存競合・共有編集 | `python -m examples.storage_locks` |
 | 配列・波形・HDF5 | array_waveform / hdf5_rows |
 
 ## 出力を確認する

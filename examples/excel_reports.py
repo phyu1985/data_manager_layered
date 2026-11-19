@@ -149,11 +149,7 @@ def make_template(path: Path):
     cfg.column_dimensions["J"].width = 22
     cfg.freeze_panes = "A5"
 
-    def setup(
-        name: str,
-        rec_fields: list[str],
-        item_fields: list[tuple[str, str]],
-    ) -> Worksheet:
+    def setup(name: str, rec_fields: list[str], item_fields: list[tuple[str, str]]) -> Worksheet:
         ws = wb.create_sheet(name)
         item_start = len(rec_fields) + 1
         item_end = item_start + len(item_fields) - 1

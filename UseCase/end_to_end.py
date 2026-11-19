@@ -29,10 +29,7 @@ def list_analyses(directory: Path) -> list[Path]:
     ]
 
 
-def select_analysis(
-    candidates: Sequence[Path],
-    name: str,
-) -> Path:
+def select_analysis(candidates: Sequence[Path], name: str) -> Path:
     """ ユーザーが選んだフォルダ名を確定し、未知の名前を推測で補わない。
     """
     # 候補として列挙済みの名前だけを採用し、入力文字列から任意の保存先を組み立てない。

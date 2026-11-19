@@ -55,9 +55,7 @@ class AnalysisFiles:
         if self._read_only:
             raise PermissionError("読取専用で開いた解析フォルダです。別の保存先を作成してください")
 
-    def _path(self,
-        name: str,
-    ) -> Path:
+    def _path(self, name: str) -> Path:
         """ 配置を実際のパスへ解決し、リンク経由の保存先外参照も拒否する。
         """
         path = resolve_file_path(self._directory, name)
@@ -73,11 +71,7 @@ class AnalysisFiles:
         return self.exists_at(self._directory, layout=self._layout)
 
     @classmethod
-    def exists_at(cls,
-        directory: Path,
-        *,
-        layout: AnalysisLayout | None = None,
-    ) -> bool:
+    def exists_at(cls, directory: Path, *, layout: AnalysisLayout | None = None) -> bool:
         """ 候補列挙は編集権やRepositoryを構成せず、保存一式の有無だけを見る。
         """
         selected = layout or AnalysisLayout()
@@ -106,10 +100,7 @@ class AnalysisFiles:
         return AnalysisDocument(presets=presets, retained_values=dict(document.retained_values))
 
     @staticmethod
-    def _settings_document(
-        presets: AnalysisPresets,
-        retained_values: dict[str, Any],
-    ) -> SettingsDocument:
+    def _settings_document(presets: AnalysisPresets, retained_values: dict[str, Any]) -> SettingsDocument:
         """ 処理用Presetsから保存する設定だけを明示し、対応付けを一か所へ置く。
         """
         # 同名の業務項目だけを取り出す。Presets全体の配列や表を辞書化しない。
@@ -155,20 +146,13 @@ class AnalysisFiles:
             overwrite=overwrite,
         )
 
-    def save_measurements(self,
-        presets: AnalysisPresets,
-        *,
-        overwrite: bool = False,
-    ):
+    def save_measurements(self, presets: AnalysisPresets, *, overwrite: bool = False):
         """ 測定行だけを書き換え、変更していない設定ファイルに触れない。
         """
         self._require_writable()
         self._measurements.save(self._path(self._layout.measurements), presets.measurements, overwrite=overwrite)
 
-    def save_initial(self,
-        presets: AnalysisPresets,
-        retained_values: dict[str, Any],
-    ):
+    def save_initial(self, presets: AnalysisPresets, retained_values: dict[str, Any]):
         """ 初回一式を保存し、失敗時は今回の新規データだけを削除する。
         """
         self._require_writable()
@@ -191,9 +175,7 @@ class AnalysisFiles:
                 raise BaseExceptionGroup("初回保存と後始末に失敗しました", [error, *cleanup_errors]) from None
             raise
 
-    def _remove_new_files(self,
-        paths: list[Path],
-    ) -> list[Exception]:
+    def _remove_new_files(self, paths: list[Path]) -> list[Exception]:
         """ データファイルだけを片付け、削除失敗も呼出元へ報告する。
         """
         errors: list[Exception] = []
@@ -214,11 +196,7 @@ class AnalysisFiles:
         return errors
 
 
-def open_analysis_folder(
-    directory: Path,
-    *,
-    layout: AnalysisLayout | None = None,
-) -> AnalysisFiles:
+def open_analysis_folder(directory: Path, *, layout: AnalysisLayout | None = None) -> AnalysisFiles:
     """ 旧フォルダを移行元として読み取り専用で開く。配置を内容から推測しない。
     """
     # 旧フォルダは移行元として開き、以降の保存操作を読取専用のFilesで拒否する。

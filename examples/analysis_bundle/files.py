@@ -108,28 +108,16 @@ class AnalysisFiles:
             history=self._history.load(self._layout.history),
         )
 
-    def save_signal(self,
-        signal: ArrayValue,
-        *,
-        overwrite: bool = False,
-    ):
+    def save_signal(self, signal: ArrayValue, *, overwrite: bool = False):
         self._writable()
         self._signal.save(self._layout.signal, signal, overwrite=overwrite)
 
-    def save_settings(self,
-        presets: Presets,
-        *,
-        overwrite: bool = False,
-    ):
+    def save_settings(self, presets: Presets, *, overwrite: bool = False):
         self._writable()
         model = Settings.model_validate(presets, from_attributes=True)
         self._settings.save(self._layout.settings, model, overwrite=overwrite)
 
-    def save_structure(self,
-        presets: Presets,
-        *,
-        overwrite: bool = False,
-    ):
+    def save_structure(self, presets: Presets, *, overwrite: bool = False):
         self._writable()
         self._structure.save(
             self._layout.structure,
@@ -137,19 +125,11 @@ class AnalysisFiles:
             overwrite=overwrite,
         )
 
-    def save_segments(self,
-        segments: Sequence[Segment],
-        *,
-        overwrite: bool = False,
-    ):
+    def save_segments(self, segments: Sequence[Segment], *, overwrite: bool = False):
         self._writable()
         self._segments.save(self._layout.segments, segments, overwrite=overwrite)
 
-    def save_calibration(self,
-        presets: Presets,
-        *,
-        overwrite: bool = False,
-    ):
+    def save_calibration(self, presets: Presets, *, overwrite: bool = False):
         self._writable()
         self._calibration.save(
             self._layout.calibration,
@@ -157,33 +137,19 @@ class AnalysisFiles:
             overwrite=overwrite,
         )
 
-    def save_annotations(self,
-        annotations: Sequence[Annotation],
-        *,
-        overwrite: bool = False,
-    ):
+    def save_annotations(self, annotations: Sequence[Annotation], *, overwrite: bool = False):
         self._writable()
         self._annotations.save(self._layout.annotations, annotations, overwrite=overwrite)
 
-    def save_results(self,
-        results: Sequence[Result],
-        *,
-        overwrite: bool = False,
-    ):
+    def save_results(self, results: Sequence[Result], *, overwrite: bool = False):
         self._writable()
         self._results.save(self._layout.results, results, overwrite=overwrite)
 
-    def save_history(self,
-        history: Sequence[History],
-        *,
-        overwrite: bool = False,
-    ):
+    def save_history(self, history: Sequence[History], *, overwrite: bool = False):
         self._writable()
         self._history.save(self._layout.history, history, overwrite=overwrite)
 
-    def save_initial(self,
-        presets: Presets,
-    ):
+    def save_initial(self, presets: Presets):
         """ 初回だけ一式を揃える。呼出側が編集権を保持し、失敗時も同じ権利で後始末する。
         """
         self._writable()

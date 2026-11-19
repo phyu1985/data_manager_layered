@@ -7,11 +7,7 @@ from pathlib import Path
 from DataManager import LockCleanupReport as LockCleanupReport, Storage
 
 
-def configure_storage(
-    directory: Path,
-    *,
-    upgrade: bool = False,
-) -> Path:
+def configure_storage(directory: Path, *, upgrade: bool = False) -> Path:
     """ 保存先を設定し、既存の親領域を使う場合も実際の保存ルートを返す。
     """
     storage = Storage.upgrade(directory) if upgrade else Storage.select(directory)

@@ -18,10 +18,7 @@ class ReportGenerator(Generic[TItem]):
     """ 指定したRecord・Itemモデルに対応する帳票生成器。
     """
 
-    def __init__(self,
-        record_model: type[ReportRecord[TItem]],
-        item_model: type[TItem],
-    ):
+    def __init__(self, record_model: type[ReportRecord[TItem]], item_model: type[TItem]):
         # Pydantic BaseModelだけでなく、帳票用I/Fの継承を要求する。
         # これでRecord.itemsとItem.titleの存在を生成時点で保証できる。
         if not isinstance(record_model, type) or not issubclass(record_model, ReportRecord):
@@ -53,26 +50,17 @@ class ReportGenerator(Generic[TItem]):
     def item_model(self) -> type[TItem]:
         return self._item_model
 
-    def prepare(self,
-        records: Sequence[ReportRecord[TItem]],
-        spec: ReportSpec,
-    ) -> WorkbookData:
+    def prepare(self, records: Sequence[ReportRecord[TItem]], spec: ReportSpec) -> WorkbookData:
         """ Excelへ書き込まず、出力対象と値を確定する。
         """
         return project(records, spec, self.record_model, self.item_model)
 
-    def code(self,
-        records: Sequence[ReportRecord[TItem]],
-        spec: ReportSpec,
-    ) -> Workbook:
+    def code(self, records: Sequence[ReportRecord[TItem]], spec: ReportSpec) -> Workbook:
         """ Pythonの帳票定義からExcelを作成する。
         """
         return render_code(self.prepare(records, spec))
 
-    def template(self,
-        records: Sequence[ReportRecord[TItem]],
-        template_path: str | Path,
-    ) -> Workbook:
+    def template(self, records: Sequence[ReportRecord[TItem]], template_path: str | Path) -> Workbook:
         """ Excelテンプレートの帳票定義に従って出力する。
         """
         # 雛形から定義と座標を読み、データを確定してからセルへ反映する。

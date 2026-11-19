@@ -1,9 +1,12 @@
 """ 保存先の選択・単独入出力・共有編集と、一時ロックの後始末を確認する例。
 """
 import argparse
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+from portalocker.exceptions import LockException
 
 from DataManager import EditConflictError, LockCleanupReport, ObjectRepository, RowsRepository, Storage
 from Domain.models import AnalysisPresets, Measurement
@@ -26,10 +29,7 @@ def read_input(root: Path) -> Measurement:
     return reading
 
 
-def save_standalone(
-    root: Path,
-    reading: Measurement,
-) -> list[Measurement]:
+def save_standalone(root: Path, reading: Measurement) -> list[Measurement]:
     """ 保存領域外で保存・追記・再読し、ロックが残らないことを確認する。
     """
     directory = root / "standalone"
@@ -44,10 +44,57 @@ def save_standalone(
     return readings
 
 
-def edit_shared(
-    root: Path,
-    readings: list[Measurement],
-):
+def check_file_lock(storage: Storage):
+    """ 保存用のガードがある間は同じファイルへの上書きが失敗し、解放後は成功する。
+    """
+    target = storage.root / "file-demo" / "reading.json"
+    guards = storage.root / "application_control" / "guards"
+    repository = ObjectRepository(
+        model=Measurement,
+        base_directory=target.parent,
+        lock_timeout_seconds=0,
+    )
+    original = Measurement(measurement_id="a", value=20)
+    replacement = Measurement(measurement_id="a", value=30)
+    repository.save(target, original)
+    original_bytes = target.read_bytes()
+
+    print(f"[4] 保存用ロックを保持: {target.relative_to(storage.root).as_posix()}")
+    with storage.file_guard(target, timeout=0) as info:
+        guard, = guards.glob("file-*.lock")
+        assert info.process_id == os.getpid()
+        assert info.resources == ("file-demo/reading.json",)
+        assert info.purpose == "save"
+        assert info.acquired_at.utcoffset() is not None
+        print(f"    .lock: {guard.relative_to(storage.root).as_posix()}")
+        try:
+            contents = guard.read_text(encoding="utf-8")
+        except PermissionError:
+            print("    排他中のため、取得側が.lockへ書き込んだJSONを表示します")
+            contents = info.model_dump_json(indent=2)
+        else:
+            assert json.loads(contents) == info.model_dump(mode="json")
+        print(contents.rstrip())
+
+        try:
+            repository.save(target, replacement, overwrite=True)
+        except LockException as error:
+            print(f"    同じファイルへの上書きを拒否: {type(error).__name__}")
+        else:
+            raise AssertionError("ロック中の上書きを許可してしまいました")
+
+        assert guard.exists()
+        assert target.read_bytes() == original_bytes
+        print("    拒否後も.lockは存在し、元のファイル内容は同じです")
+
+    assert not list(guards.iterdir())
+    repository.save(target, replacement, overwrite=True)
+    assert repository.load(target) == replacement
+    assert not list(guards.iterdir())
+    print("    解放後: 同じ上書きに成功し、値は30になりました。.lockは0件です")
+
+
+def edit_shared(root: Path, readings: list[Measurement]):
     """ 共通ルートに管理場所を集約し、ガードの寿命と編集競合を確認する。
     """
     shared = root / "shared"
@@ -58,20 +105,10 @@ def edit_shared(
     print(f"[3] データ保存先を一度設定: {shared}")
     print("    配下のsample01も同じ管理場所を使います")
 
-    guards = shared / "application_control" / "guards"
-    with storage.file_guard(directory / "settings.yaml", timeout=0) as info:
-        paths = list(guards.glob("*.lock"))
-        assert len(paths) == 1
-        print(f"[4] ロック中のファイル: {paths[0].relative_to(shared).as_posix()}")
-        assert info.process_id == os.getpid()
-        assert info.resources == ("datasets/sample01/settings.yaml",)
-        assert info.purpose == "save"
-        assert info.acquired_at.utcoffset() is not None
-        print("    ガードへ記録した取得者情報（UTF-8 JSON）:")
-        print(info.model_dump_json(indent=2))
-    assert not list(guards.iterdir())
-    print("    ロック解放後: guards内は0件です")
+    check_file_lock(storage)
 
+    guards = shared / "application_control" / "guards"
+    editors = shared / "application_control" / "editors"
     first = AnalysisWorkspace(directory)
     second = AnalysisWorkspace(directory)
     other = AnalysisWorkspace(shared / "datasets" / "sample02")
@@ -80,22 +117,33 @@ def edit_shared(
     with first.edit() as presets:
         owner = storage.editor(directory)
         assert owner is not None
-        print(f"[5] 編集中の所有者: {owner.user}@{owner.host}")
+        owner_file, = editors.glob("*.json")
+        contents = owner_file.read_text(encoding="utf-8")
+        assert json.loads(contents)["session_id"] == owner.session_id
+        assert not list(guards.iterdir())
+        print("[5] sample01の編集中: .lockは0件で、所有者JSONが1件あります")
+        print(f"    所有者JSON: {owner_file.relative_to(shared).as_posix()}")
+        print(json.dumps(json.loads(contents), indent=2, ensure_ascii=False))
+
         try:
             with second.edit():
                 raise AssertionError("同じ解析への二重編集を許可してしまいました")
-        except EditConflictError:
-            print("    別Workspaceによる同じ解析の編集は拒否しました")
+        except EditConflictError as error:
+            print(f"    別Workspaceから同じ解析を開くと拒否: {error}")
+
+        assert owner_file.read_text(encoding="utf-8") == contents
 
         other.save_initial(presets)
         print("    別の解析sample02は、sample01の編集中でも保存できます")
         presets.threshold = 15
         first.save_settings(presets, overwrite=True)
 
-    assert second.load().threshold == 15
     assert storage.editor(directory) is None
-    assert not list((shared / "application_control" / "editors").iterdir())
-    print("    編集終了後: しきい値15を保存済み。所有者情報も削除済みです")
+    assert not list(editors.iterdir())
+    assert not list(guards.iterdir())
+    with second.edit() as presets:
+        assert presets.threshold == 15
+    print("    編集終了後: 所有者JSONが消え、別Workspaceで開けました。保存済みのしきい値は15です")
 
     try:
         with storage.file_guard(directory / "settings.yaml", timeout=0):
@@ -106,10 +154,7 @@ def edit_shared(
     print("[6] 処理中に例外が発生した場合も、一時ガードを削除しました")
 
 
-def show_cleanup(
-    phase: str,
-    report: LockCleanupReport,
-):
+def show_cleanup(phase: str, report: LockCleanupReport):
     """ 開始時・終了時の削除件数と、保護した対象を表示する。
     """
     label = "開始時" if phase == "startup" else "終了時"

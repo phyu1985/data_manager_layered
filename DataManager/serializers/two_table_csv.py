@@ -52,9 +52,7 @@ class TwoTableCsvSerializer:
     def supports_document_merge(self) -> bool:
         return False
 
-    def _split_tables(self,
-        text: str,
-    ) -> tuple[str, str]:
+    def _split_tables(self, text: str) -> tuple[str, str]:
         """ 引用符内の空行を境界とせず、最初の空CSVレコードで二段を分ける。
         """
         stream = StringIO(text, newline="")
@@ -77,11 +75,7 @@ class TwoTableCsvSerializer:
             raise SerializationError(f"上段のCSVレコードが不正です: {error}") from error
 
     @staticmethod
-    def _check_count(
-        metadata: dict[str, Any],
-        field: str,
-        actual: int,
-    ):
+    def _check_count(metadata: dict[str, Any], field: str, actual: int):
         """ 件数を推測で補正せず、メタと復元した行数の一致を確認する。
         """
         value: object = metadata.get(field)
@@ -94,10 +88,7 @@ class TwoTableCsvSerializer:
         if expected < 0 or expected != actual:
             raise SerializationError(f"{field}={expected}と本文の件数{actual}が一致しません")
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> ModelValue:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
         """ 両段の変換と件数照合が完了してから、文書・各行を現在のモデルへ復元する。
         """
         # まず表の境界を確定し、上下それぞれのCSV規則でメタと本文を読み取る。
@@ -123,20 +114,14 @@ class TwoTableCsvSerializer:
             raise SerializationError(f"二段CSVの文書・行モデルの検証に失敗しました: {error}") from error
 
     @staticmethod
-    def _mapping(
-        value: object,
-        name: str,
-    ) -> dict[str, Any]:
+    def _mapping(value: object, name: str) -> dict[str, Any]:
         """ 保存文書の形を確認し、欠損や不正な値を保存前に検出する。
         """
         if not isinstance(value, dict):
             raise SerializationError(f"{name}は辞書である必要があります")
         return cast(dict[str, Any], value)
 
-    def _rows(self,
-        value: object,
-        name: str,
-    ) -> list[dict[str, Any]]:
+    def _rows(self, value: object, name: str) -> list[dict[str, Any]]:
         """ 文書モデルの辞書化後に、各段が行辞書の一覧になっていることを確認する。
         """
         if not isinstance(value, list):

@@ -26,10 +26,7 @@ class Hdf5RowsSerializer:
     任意オブジェクトの暗黙の文字列化は行わない。
     """
 
-    def __init__(self,
-        *,
-        dump_options: Hdf5DumpOptions | None = None,
-    ):
+    def __init__(self, *, dump_options: Hdf5DumpOptions | None = None):
         self._options = dump_options or Hdf5DumpOptions()
 
     @property
@@ -38,18 +35,13 @@ class Hdf5RowsSerializer:
         """
         return None
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         """ 復元先は単一モデルかdictに限定する。本文からモデル種別を推測しない。
         """
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("HDF5の表は単一モデルまたはdict一覧を指定してください")
 
-    def _column_array(self,
-        name: str,
-        values: list[Any],
-    ) -> ArrayValue:
+    def _column_array(self, name: str, values: list[Any]) -> ArrayValue:
         """ 列全体から型を選び、数値の桁落ちや任意の文字列化を避ける。
         """
         # Noneを型の判定から除く。欠損位置は別のmaskで保存するため、0や空文字と混同しない。
@@ -82,10 +74,7 @@ class Hdf5RowsSerializer:
             return np.asarray([0.0 if value is None else value for value in values], dtype=np.float64)
         raise SerializationError(f"列{name}: int・float・bool・str・Noneの単一値で揃えてください")
 
-    def _encode_column(self,
-        name: str,
-        values: list[Any],
-    ) -> tuple[ArrayValue, bool]:
+    def _encode_column(self, name: str, values: list[Any]) -> tuple[ArrayValue, bool]:
         """ 入れ子の列だけJSONへ変換し、復元用の印を呼出側へ返す。
         """
         present = [value for value in values if value is not None]
@@ -104,11 +93,7 @@ class Hdf5RowsSerializer:
             encoded.append(text if value is not None else None)
         return self._column_array(name, encoded), True
 
-    def _write(self,
-        file: Any,
-        rows: list[dict[str, Any]],
-        metadata: dict[str, Any],
-    ):
+    def _write(self, file: Any, rows: list[dict[str, Any]], metadata: dict[str, Any]):
         """ メタ・本文・欠損位置を役割で分け、同じキーの各行を列へ並べ替える。
         """
         # メタ・各列・欠損位置の格納先を作り、空一覧でも行数を記録する。
@@ -285,18 +270,12 @@ class Hdf5RowsSerializer:
         except (OSError, TypeError, ValueError, KeyError, UnicodeError) as error:
             raise SerializationError(f"HDF5の行一覧を読み込めません: {error}") from error
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> bytes:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> bytes:
         """ 行だけを保存する場合は、空のメタを持つ文書を作る。
         """
         return self.dumps_document(rows, model_binding, metadata={})
 
-    def loads(self,
-        serialized_text: bytes,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def loads(self, serialized_text: bytes, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         """ 行だけを取得する。メタも必要ならloads_documentを使う。
         """
         return self.loads_document(serialized_text, model_binding).rows

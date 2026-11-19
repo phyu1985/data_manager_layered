@@ -27,10 +27,7 @@ class Settings(BaseModel):
 
 
 @pytest.mark.parametrize("extension", ["json", "yaml", "yml", "txt"])
-def test_object_formats_restore_real_nested_models(
-    tmp_path,
-    extension,
-):
+def test_object_formats_restore_real_nested_models(tmp_path, extension):
     repository = ObjectRepository(model=Settings, base_directory=tmp_path)
     value = Settings(name="日本語:テスト", details=Details(count=3, enabled=True))
     repository.save(f"settings.{extension}", value)
@@ -42,10 +39,7 @@ def test_object_formats_restore_real_nested_models(
 
 
 @pytest.mark.parametrize("extension", ["json", "yaml", "txt"])
-def test_document_datas_keep_types(
-    tmp_path,
-    extension,
-):
+def test_document_datas_keep_types(tmp_path, extension):
     repository = ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path)
     value = {
         "empty": "",
@@ -100,10 +94,7 @@ def test_yaml_concurrent_merges_do_not_lose_independent_keys(tmp_path):
 
 
 @pytest.mark.parametrize("template_name", ["../outside.yaml", "/outside.yaml"])
-def test_template_directory_rejects_escape(
-    tmp_path,
-    template_name,
-):
+def test_template_directory_rejects_escape(tmp_path, template_name):
     repository = ObjectRepository[dict[str, Any]](
         model=dict,
         base_directory=tmp_path,
@@ -126,10 +117,7 @@ def test_template_cannot_be_overwritten_or_used_for_json(tmp_path):
 
 
 @pytest.mark.parametrize("text", ["- 1\n- 2\n", "a: 1\na: 2\n", "1: value\n", "a: [\n"])
-def test_invalid_yaml_is_not_silently_accepted(
-    tmp_path,
-    text,
-):
+def test_invalid_yaml_is_not_silently_accepted(tmp_path, text):
     (tmp_path / "invalid.yaml").write_text(text)
     with pytest.raises(SerializationError):
         ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path).load("invalid.yaml")
@@ -145,15 +133,9 @@ def test_invalid_yaml_save_preserves_original(tmp_path):
     assert path.read_bytes() == original
 
 
-def test_yaml_dictionary_does_not_return_editing_nodes(
-    tmp_path,
-    monkeypatch,
-):
+def test_yaml_dictionary_does_not_return_editing_nodes(tmp_path, monkeypatch):
     (tmp_path / "data.yaml").write_text('a:\n  b: [1, 2]\n')
-    def unexpected_guard(
-        *args,
-        **kwargs,
-    ):
+    def unexpected_guard(*args, **kwargs):
         pytest.fail("入力の読取りで管理ファイルを作成してはいけません")
 
     monkeypatch.setattr("DataManager.file_io.temporary_lock", unexpected_guard)
@@ -238,10 +220,7 @@ def test_csv_can_keep_empty_string_and_headerless_columns(tmp_path):
 
 
 @pytest.mark.parametrize("text", ["a,a\n1,2\n", "a,a.b\n1,2\n", "a,b\n1,2,3\n", 'a\n"unclosed\n', ",a\n1,2\n"])
-def test_csv_invalid_columns_and_records_are_errors(
-    tmp_path,
-    text,
-):
+def test_csv_invalid_columns_and_records_are_errors(tmp_path, text):
     (tmp_path / "bad.csv").write_text(text)
     repository = RowsRepository[dict[str, Any]](model=dict, base_directory=tmp_path)
     with pytest.raises(SerializationError):
@@ -249,10 +228,7 @@ def test_csv_invalid_columns_and_records_are_errors(
 
 
 @pytest.mark.parametrize("value", [{"items": [1, 2]}, {"nested": {}}, {"a.b": 1}, {"a": 1, "a.b": 2}])
-def test_csv_does_not_stringify_or_drop_unsupported_structures(
-    tmp_path,
-    value,
-):
+def test_csv_does_not_stringify_or_drop_unsupported_structures(tmp_path, value):
     repository = RowsRepository[dict[str, Any]](model=dict, base_directory=tmp_path)
     with pytest.raises(SerializationError):
         repository.save("bad.csv", [value])
@@ -303,10 +279,7 @@ def test_custom_text_separator_is_shared_by_dump_and_load(tmp_path):
     "text",
     ["a\n", "a:1\na:2\n", "a:\"unfinished\n", "# v1\na:1\na.b:2\n", "# v1\na:NaN\n", "# v1\nbad\n"],
 )
-def test_custom_text_rejects_ambiguous_or_invalid_records(
-    tmp_path,
-    text,
-):
+def test_custom_text_rejects_ambiguous_or_invalid_records(tmp_path, text):
     (tmp_path / "bad.txt").write_text(text)
     with pytest.raises(SerializationError):
         ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path).load("bad.txt")
@@ -335,10 +308,7 @@ def test_csv_alias_follows_model_input_rules(tmp_path):
 
 
 @pytest.mark.parametrize("value", [object(), {1, 2}])
-def test_csv_rejects_arbitrary_object_cells(
-    tmp_path,
-    value,
-):
+def test_csv_rejects_arbitrary_object_cells(tmp_path, value):
     repository = RowsRepository[dict[str, Any]](model=dict, base_directory=tmp_path)
     rows = [
         {"details": {"value": 1}},
@@ -367,10 +337,7 @@ def test_csv_nullable_empty_column_inference_and_explicit_list_error(tmp_path):
 
 
 @pytest.mark.parametrize("extension", ["txt", "yaml"])
-def test_cyclic_dictionary_is_rejected_before_file_creation(
-    tmp_path,
-    extension,
-):
+def test_cyclic_dictionary_is_rejected_before_file_creation(tmp_path, extension):
     value = {}
     value["cycle"] = value
     repository = ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path)

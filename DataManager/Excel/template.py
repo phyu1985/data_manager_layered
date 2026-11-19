@@ -26,10 +26,7 @@ class Placement(BaseModel):
     header_cells: dict[str, list[tuple[int, int]]] = Field(default_factory=dict)
 
 
-def _require(
-    condition: bool,
-    message: str,
-):
+def _require(condition: bool, message: str):
     if not condition:
         raise ReportError(message)
 

@@ -1,4 +1,5 @@
 pydantic>=2.7,<3
+argon2-cffi>=25.1,<26
 portalocker[win32]>=4.4.2,<5
 ruamel.yaml>=0.18,<0.19
 numpy>=1.26,<3

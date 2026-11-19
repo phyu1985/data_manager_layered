@@ -18,10 +18,7 @@ class ReportError(ValueError):
 OPERATORS = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
 
 
-def _get(
-    model: BaseModel,
-    field: str,
-) -> Any:
+def _get(model: BaseModel, field: str) -> Any:
     """ 正式なPydanticフィールドのみを参照し、存在しない名前は明示的にエラー。
     """
     if field not in type(model).model_fields:
@@ -29,10 +26,7 @@ def _get(
     return getattr(model, field)
 
 
-def _check_type(
-    a: Any,
-    b: Any,
-):
+def _check_type(a: Any, b: Any):
     """ None以外の比較値について、型の誤指定を静かに見逃さない。
     """
     if isinstance(a, bool) or isinstance(b, bool):
@@ -51,11 +45,7 @@ def _check_type(
         raise ReportError(f"比較する型が異なります: {type(a).__name__} / {type(b).__name__}")
 
 
-def _matches(
-    model: BaseModel,
-    conditions: list[Comparison],
-    logic: str,
-) -> bool:
+def _matches(model: BaseModel, conditions: list[Comparison], logic: str) -> bool:
     """ 同じ対象（Recordまたは同一Item）に対する条件を評価する。
     """
     checks: list[bool] = []
@@ -103,11 +93,7 @@ def _record_matches(
     return record_ok or item_ok
 
 
-def _sorted_items(
-    record: BaseModel,
-    sort_field: str,
-    descending: bool,
-) -> list[BaseModel]:
+def _sorted_items(record: BaseModel, sort_field: str, descending: bool) -> list[BaseModel]:
     """ 元のRecord.itemsに触れず、安定ソートした新しいリストを返す。
     """
     items = list(_get(record, "items"))
@@ -126,11 +112,7 @@ def _sorted_items(
     return [items[i] for i, _ in filled] + [items[i] for i, value in available if value is None]
 
 
-def _validate_fields(
-    spec: ReportSpec,
-    record_model: type[BaseModel],
-    item_model: type[BaseModel],
-):
+def _validate_fields(spec: ReportSpec, record_model: type[BaseModel], item_model: type[BaseModel]):
     """ 帳票定義のフィールド参照・キーの構成を、値の出力前に検証する。
     """
     record_fields = record_model.model_fields

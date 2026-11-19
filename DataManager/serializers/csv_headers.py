@@ -17,12 +17,7 @@ from DataManager.serializers.text_header import dump_header, parse_header_line
 HeaderOptions = CsvHeaderOptions | CsvKeyValueHeaderOptions
 
 
-def _add_values(
-    metadata: dict[str, Any],
-    values: dict[str, str],
-    *,
-    empty_as_none: bool,
-):
+def _add_values(metadata: dict[str, Any], values: dict[str, str], *, empty_as_none: bool):
     """ 重複を上書きせず拒否し、空値の扱いをどのヘッダでも揃える。
     """
     if metadata.keys() & values.keys():
@@ -30,10 +25,7 @@ def _add_values(
     metadata.update({key: None if value == "" and empty_as_none else value for key, value in values.items()})
 
 
-def _field_value(
-    text: str,
-    field: CsvHeaderField,
-) -> str:
+def _field_value(text: str, field: CsvHeaderField) -> str:
     """ 項目のラベルと区切りを外し、値だけの項目はCSVセルのまま保持する。
     """
     # 接頭辞は書式として外し、メタのキーへ混ぜない。値だけの項目は空白を保持する。
@@ -70,11 +62,7 @@ def _field_value(
     return decoded
 
 
-def _declared_values(
-    text: str,
-    options: CsvHeaderOptions,
-    delimiter: str,
-) -> tuple[dict[str, Any], str]:
+def _declared_values(text: str, options: CsvHeaderOptions, delimiter: str) -> tuple[dict[str, Any], str]:
     """ 先頭説明・項目一覧・本文の順に進み、記載順の規則を一か所で読めるようにする。
     """
     stream = StringIO(text, newline="")
@@ -114,11 +102,7 @@ def _declared_values(
     return metadata, stream.read()
 
 
-def split_header(
-    text: str,
-    options: HeaderOptions,
-    delimiter: str,
-) -> tuple[dict[str, Any], str]:
+def split_header(text: str, options: HeaderOptions, delimiter: str) -> tuple[dict[str, Any], str]:
     """ 確定した設定から読取手順を選ぶ。設定同士の組合せ検証は行わない。
     """
     # 項目名・順序を宣言した形式と、ファイルからkey/valueを集める形式をここで分ける。
@@ -133,11 +117,7 @@ def split_header(
         raise SerializationError(f"CSVヘッダのセルが不正です: {error}") from error
 
 
-def _csv_values(
-    text: str,
-    options: CsvKeyValueHeaderOptions,
-    delimiter: str,
-) -> tuple[dict[str, Any], str]:
+def _csv_values(text: str, options: CsvKeyValueHeaderOptions, delimiter: str) -> tuple[dict[str, Any], str]:
     """ CSVレコード単位でメタを読み、引用符内改行を件数へ含めない。
     """
     stream = StringIO(text, newline="")
@@ -164,10 +144,7 @@ def _csv_values(
     return metadata, stream.read()
 
 
-def _text_values(
-    text: str,
-    options: CsvKeyValueHeaderOptions,
-) -> tuple[dict[str, Any], str]:
+def _text_values(text: str, options: CsvKeyValueHeaderOptions) -> tuple[dict[str, Any], str]:
     """ テキストヘッダは物理行で数え、空白を含む値の解釈を共通処理へ委譲する。
     """
     stream = StringIO(text, newline="")
@@ -201,11 +178,7 @@ def _validate_values(metadata: dict[str, Any]):
             raise SerializationError("CSVメタの値は単一値が必要です")
 
 
-def _dump_fields(
-    metadata: dict[str, Any],
-    options: CsvHeaderOptions,
-    delimiter: str,
-) -> str:
+def _dump_fields(metadata: dict[str, Any], options: CsvHeaderOptions, delimiter: str) -> str:
     """ 宣言した項目だけを、各項目の書式と順序で生成する。
     """
     expected = {field.name for field in options.fields}
@@ -235,11 +208,7 @@ def _dump_fields(
     return output.getvalue()
 
 
-def dump_header_text(
-    metadata: dict[str, Any],
-    options: HeaderOptions,
-    delimiter: str,
-) -> str:
+def dump_header_text(metadata: dict[str, Any], options: HeaderOptions, delimiter: str) -> str:
     """ メタを生成して必要な終端を付ける。説明コメントの元配置は保存しない。
     """
     # 項目ごとの書式を宣言したヘッダはその順序に従い、可変のkey/value方式とは入口を分ける。

@@ -36,11 +36,7 @@ def test_json_rejects_numbers_that_cannot_be_preserved(number):
 
 @pytest.mark.parametrize("value", [{"a": {1: "x"}}, {"a": [{1: "x"}]}])
 @pytest.mark.parametrize("extension", ["json", "yaml", "txt"])
-def test_nested_dictionary_keys_are_not_coerced_or_written(
-    tmp_path,
-    extension,
-    value,
-):
+def test_nested_dictionary_keys_are_not_coerced_or_written(tmp_path, extension, value):
     repository = ObjectRepository[dict[str, Any]](model=dict, base_directory=tmp_path)
     with pytest.raises(SerializationError, match="キー"):
         repository.save(f"data.{extension}", value)
@@ -165,11 +161,7 @@ def test_invalid_model_configuration_has_domain_error(model):
 
 @pytest.mark.parametrize("timeout", [float("nan"), float("inf"), float("-inf"), -1.0])
 @pytest.mark.parametrize("repository_type", [ObjectRepository, RowsRepository, WaveformRepository])
-def test_invalid_lock_timeouts_are_rejected_without_io(
-    tmp_path,
-    timeout,
-    repository_type,
-):
+def test_invalid_lock_timeouts_are_rejected_without_io(tmp_path, timeout, repository_type):
     arguments = {"base_directory": tmp_path / "not_created", "lock_timeout_seconds": timeout}
     if repository_type is not WaveformRepository:
         arguments["model"] = dict

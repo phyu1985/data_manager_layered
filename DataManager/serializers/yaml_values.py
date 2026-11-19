@@ -12,10 +12,7 @@ from ruamel.yaml.scalarbool import ScalarBoolean
 from DataManager.errors import SerializationError
 
 
-def load_yaml_value(
-    serialized_text: str,
-    handler: Any,
-) -> Any:
+def load_yaml_value(serialized_text: str, handler: Any) -> Any:
     """ 編集用ノードを構築する前に循環エイリアスを検出し、YAMLを読み取る。
     """
     try:
@@ -27,10 +24,7 @@ def load_yaml_value(
         raise SerializationError(f"YAMLを解析できません: {error}") from error
 
 
-def _validate_yaml_aliases(
-    node: object,
-    ancestor_ids: set[int],
-):
+def _validate_yaml_aliases(node: object, ancestor_ids: set[int]):
     """ 値へ変換する前の構文木で、循環するエイリアスを拒否する。
     """
     if not isinstance(node, (MappingNode, SequenceNode)):
@@ -55,10 +49,7 @@ def _validate_yaml_aliases(
         ancestor_ids.remove(id(node))
 
 
-def to_plain_yaml_value(
-    value: object,
-    ancestor_ids: set[int],
-) -> Any:
+def to_plain_yaml_value(value: object, ancestor_ids: set[int]) -> Any:
     """ 編集用ノードを通常の辞書・配列へ戻し、循環参照と不正なキーを拒否する。
     """
     if isinstance(value, dict):

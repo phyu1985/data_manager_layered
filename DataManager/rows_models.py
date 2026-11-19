@@ -49,16 +49,12 @@ class RowsModelCodec(Generic[MetadataValue, RowModel]):
         """
         return tuple(self._models)
 
-    def decode_metadata(self,
-        value: dict[str, Any],
-    ) -> MetadataValue:
+    def decode_metadata(self, value: dict[str, Any]) -> MetadataValue:
         """ 現在版のメタを検証し、モデルに定義された既定値も適用する。
         """
         return restore_metadata(self._metadata, value, self._metadata_defaults)
 
-    def decode(self,
-        value: dict[str, Any],
-    ) -> RowsDocument[MetadataValue, RowModel]:
+    def decode(self, value: dict[str, Any]) -> RowsDocument[MetadataValue, RowModel]:
         """ upcast後の行だけをモデルへ復元する。旧項目はcastが処理するまで保持する。
         """
         # 版変換済みの文書を、メタの型と各行の型へ分けて検証する。
@@ -85,9 +81,7 @@ class RowsModelCodec(Generic[MetadataValue, RowModel]):
                 raise SerializationError(f"現在版の{row_number}件目が行モデルと一致しません") from error
         return RowsDocument(metadata=metadata, rows=rows)
 
-    def encode(self,
-        document: RowsDocument[MetadataValue, RowModel],
-    ) -> dict[str, Any]:
+    def encode(self, document: RowsDocument[MetadataValue, RowModel]) -> dict[str, Any]:
         """ 現在版の辞書を作る。混在モデルの識別情報もdowncastの対象へ含める。
         """
         # cast関数が扱うキーを一定にするため、内部辞書ではフィールド名を使う。

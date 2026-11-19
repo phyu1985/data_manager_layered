@@ -58,9 +58,7 @@ class Storage:
     _GUARD_COUNT = 32
     _CONTROL_NAME = "application_control"
 
-    def __init__(self,
-        root: Path,
-    ):
+    def __init__(self, root: Path):
         self._root = root.resolve()
         protocol, self._storage_id = self._read_descriptor(self._root)
         if protocol != self._PROTOCOL:
@@ -93,17 +91,13 @@ class Storage:
             raise ConfigurationError(f"保存領域を開けません: {root}") from error
 
     @classmethod
-    def select(cls,
-        root: Path,
-    ) -> Storage:
+    def select(cls, root: Path) -> Storage:
         """ 利用者が選んだデータ保存先を設定し、既存領域内なら同じ管理場所を使う。
         """
         return cls.find(root) or cls.initialize(root)
 
     @classmethod
-    def upgrade(cls,
-        root: Path,
-    ) -> Storage:
+    def upgrade(cls, root: Path) -> Storage:
         """ 全クライアント停止中の保守操作として、保存領域IDを維持して旧方式から移行する。
         """
         root = root.resolve()
@@ -153,9 +147,7 @@ class Storage:
         return self._root
 
     @classmethod
-    def initialize(cls,
-        root: Path,
-    ) -> Storage:
+    def initialize(cls, root: Path) -> Storage:
         """ 保守操作として保存領域を一度だけ作る。既存の識別情報は上書きしない。
         """
         root = root.resolve()
@@ -180,9 +172,7 @@ class Storage:
         return cls(root)
 
     @classmethod
-    def find(cls,
-        path: Path,
-    ) -> Storage | None:
+    def find(cls, path: Path) -> Storage | None:
         """ 親の固定マーカーを探す。データ一覧や編集者一覧は走査しない。
         """
         resolved = path.resolve()
@@ -194,9 +184,7 @@ class Storage:
         return None
 
     @classmethod
-    def discover(cls,
-        path: Path,
-    ) -> Storage:
+    def discover(cls, path: Path) -> Storage:
         """ 編集を開始する際は初期化済みの保存領域を必須にする。
         """
         storage = cls.find(path)
@@ -204,9 +192,7 @@ class Storage:
             raise ConfigurationError("保存領域が未設定です。先にデータ保存先をpython -m View.storage 保存先で設定してください")
         return storage
 
-    def _resource(self,
-        path: Path,
-    ) -> str:
+    def _resource(self, path: Path) -> str:
         resolved = path.resolve()
         if not resolved.is_relative_to(self._root):
             raise ConfigurationError("保存領域外は指定できません")
@@ -254,15 +240,10 @@ class Storage:
         report = cleanup_lock_files(sorted(paths))
         return LockCleanupReport(removed=report.removed, remaining=report.remaining + unknown)
 
-    def _digest(self,
-        path: Path,
-    ) -> str:
+    def _digest(self, path: Path) -> str:
         return hashlib.sha256(f"{self._storage_id}/{self._resource(path)}".encode()).hexdigest()
 
-    def _guard_path(self,
-        path: Path,
-        kind: str,
-    ) -> Path:
+    def _guard_path(self, path: Path, kind: str) -> Path:
         """ 対象ごとの短時間ロックを固定数のガードへ振り分ける。
         """
         # 解析フォルダが増えてもガード数は増やさない。同じ枠への衝突は順番待ちになる。
@@ -297,16 +278,12 @@ class Storage:
         with self._guard(path, "file", timeout, purpose=purpose) as info:
             yield info
 
-    def _owner_path(self,
-        directory: Path,
-    ) -> Path:
+    def _owner_path(self, directory: Path) -> Path:
         """ 短時間のガードとは別に、所有者情報を置く対象ごとのJSONパスを返す。
         """
         return self._control / "editors" / f"{self._digest(directory)}.json"
 
-    def _read_owner(self,
-        directory: Path,
-    ) -> EditorInfo | None:
+    def _read_owner(self, directory: Path) -> EditorInfo | None:
         # 所有者情報がない場合と、存在するが読めない・壊れている場合を分ける。
         path = self._owner_path(directory)
         try:
@@ -334,20 +311,14 @@ class Storage:
         except (TypeError, ValueError) as error:
             raise ConfigurationError("編集者情報を解釈できません") from error
 
-    def editor(self,
-        directory: Path,
-    ) -> EditorInfo | None:
+    def editor(self, directory: Path) -> EditorInfo | None:
         """ 存在だけでロック中と判断せず、短時間の排他中に所有者情報を読む。
         """
         with self._guard(directory, "editor"):
             return self._read_owner(directory)
 
     @contextmanager
-    def edit(self,
-        directory: Path,
-        *,
-        force: bool = False,
-    ) -> Generator[EditSession, None, None]:
+    def edit(self, directory: Path, *, force: bool = False) -> Generator[EditSession, None, None]:
         """ 対象フォルダの編集権を取得し、終了時は自分の情報だけを片付ける。
         """
         # 共有管理場所を確認し、今回の編集を識別する所有者情報を作る。
@@ -389,10 +360,7 @@ class Storage:
                 if current is not None and current.session_id == owner.session_id:
                     self._owner_path(directory).unlink()
 
-    def _check_token(self,
-        directory: Path,
-        session_id: str,
-    ):
+    def _check_token(self, directory: Path, session_id: str):
         self._check_configuration()
 
         # 開始時の情報ではなく今の所有者を確認し、強制引継ぎで失効した保存を拒否する。
@@ -432,9 +400,7 @@ class EditSession:
             pass
 
     @contextmanager
-    def commit_guard(self,
-        target: Path,
-    ) -> Generator[None, None, None]:
+    def commit_guard(self, target: Path) -> Generator[None, None, None]:
         """ 別フォルダへ出力するときも、元の権利と出力先の権利を同時に確認する。
         """
         target = target.resolve()

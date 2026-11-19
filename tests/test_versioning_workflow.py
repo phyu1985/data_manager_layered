@@ -207,10 +207,7 @@ def test_flat_presets_api_preserves_legacy_values_without_exposing_edit_metadata
 
 
 @pytest.mark.parametrize("rows_mode", [False, True])
-def test_concurrent_create_does_not_overwrite(
-    tmp_path: Path,
-    rows_mode: bool,
-):
+def test_concurrent_create_does_not_overwrite(tmp_path: Path, rows_mode: bool):
     def save(index: int) -> bool:
         try:
             if rows_mode:

@@ -10,7 +10,7 @@ from Domain.accounts import UserModel
 
 
 class LoginSession(BaseModel):
-    """ 確定した利用者の識別情報。認証トークンや利用者一覧は持たない。
+    """ 認証済みの利用者の識別情報。ログインの排他はこのモデルの外側で保持する。
     """
 
     model_config = ConfigDict(extra="forbid")

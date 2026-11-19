@@ -35,11 +35,7 @@ class YamlRowsSerializer:
     Object用YAMLのテンプレート合成・既存コメントの継承は行わない。
     """
 
-    def __init__(self,
-        *,
-        dump_options: YamlRowsDumpOptions | None = None,
-        by_alias: bool | None = None,
-    ):
+    def __init__(self, *, dump_options: YamlRowsDumpOptions | None = None, by_alias: bool | None = None):
         # 旧来のby_alias指定も受け付けるが、設定を二か所へ分散させない。
         if dump_options is not None and by_alias is not None:
             raise ConfigurationError("by_aliasはdump_options内か直接指定の片方にしてください")
@@ -50,9 +46,7 @@ class YamlRowsSerializer:
     def encoding(self) -> str:
         return "utf-8"
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         """ 型情報を持たない一覧で、行の復元先を推測しない。
         """
         if model_binding.data_mode == "mixed":
@@ -89,9 +83,7 @@ class YamlRowsSerializer:
             records.append(cast(dict[str, Any], data))
         return records
 
-    def _dump_value(self,
-        value: object,
-    ) -> str:
+    def _dump_value(self, value: object) -> str:
         """ 書き戻せるYAML値かを確認してから文字列を生成する。
         """
         plain_value = to_plain_yaml_value(value, set())
@@ -107,10 +99,7 @@ class YamlRowsSerializer:
             raise SerializationError(f"YAMLへ変換できません: {error}") from error
         return output.getvalue()
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         """ レコードだけをトップレベルのlistへ保存する。空一覧は[]になる。
         """
         return self._dump_value(self._encode_rows(rows, model_binding))
@@ -128,10 +117,7 @@ class YamlRowsSerializer:
         # プレーンな一覧と区別できるよう、メタ付き文書だけはmetadata/rowsの二つに包む。
         return self._dump_value({"metadata": metadata, "rows": self._encode_rows(rows, model_binding)})
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         """ listとメタ付き文書のどちらからも、本文のレコードだけを返す。
         """
         return self.loads_document(serialized_text, model_binding).rows

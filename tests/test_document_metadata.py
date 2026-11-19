@@ -31,10 +31,7 @@ BOUNDARIES = [
 ]
 
 
-def csv_repository(
-    directory: Path,
-    options: CsvKeyValueHeaderOptions,
-) -> RowsRepository[Measurement]:
+def csv_repository(directory: Path, options: CsvKeyValueHeaderOptions) -> RowsRepository[Measurement]:
     """ 対象CSVの規則だけを明示し、業務の項目はSerializerへ渡さない。
     """
     return RowsRepository(
@@ -45,10 +42,7 @@ def csv_repository(
 
 
 @pytest.mark.parametrize("options", BOUNDARIES)
-def test_csv_typed_document_roundtrip_and_rows_only_load(
-    tmp_path: Path,
-    options: CsvKeyValueHeaderOptions,
-):
+def test_csv_typed_document_roundtrip_and_rows_only_load(tmp_path: Path, options: CsvKeyValueHeaderOptions):
     repository = csv_repository(tmp_path, options)
     metadata = Metadata(version=4, device='A,001\n[device]')
     rows = [Measurement(time=0, value=1.2), Measurement(time=1, value=1.5)]
@@ -64,10 +58,7 @@ def test_csv_typed_document_roundtrip_and_rows_only_load(
 
 
 @pytest.mark.parametrize("options", BOUNDARIES)
-def test_csv_empty_table_keeps_metadata_and_model_columns(
-    tmp_path: Path,
-    options: CsvKeyValueHeaderOptions,
-):
+def test_csv_empty_table_keeps_metadata_and_model_columns(tmp_path: Path, options: CsvKeyValueHeaderOptions):
     repository = csv_repository(tmp_path, options)
     document = RowsDocument[Metadata, Measurement](metadata=Metadata(version=4, device="001"), rows=[])
     repository.save_document("empty.csv", document)
@@ -83,10 +74,7 @@ def test_csv_empty_table_keeps_metadata_and_model_columns(
         CsvKeyValueHeaderOptions.fixed_rows(0),
     ],
 )
-def test_empty_metadata_is_an_explicit_document(
-    tmp_path: Path,
-    options: CsvKeyValueHeaderOptions,
-):
+def test_empty_metadata_is_an_explicit_document(tmp_path: Path, options: CsvKeyValueHeaderOptions):
     repository = csv_repository(tmp_path, options)
     document = RowsDocument[dict[str, Any], Measurement](metadata={}, rows=[Measurement(time=0, value=1)])
     repository.save_document("data.csv", document)
@@ -110,10 +98,7 @@ def test_csv_quoted_empty_key_is_not_a_blank_separator(tmp_path: Path):
         'version,"unfinished\n',
     ],
 )
-def test_csv_malformed_metadata_does_not_become_table_data(
-    tmp_path: Path,
-    text: str,
-):
+def test_csv_malformed_metadata_does_not_become_table_data(tmp_path: Path, text: str):
     repository = csv_repository(tmp_path, CsvKeyValueHeaderOptions.until_blank_line())
     (tmp_path / "bad.csv").write_text(text, encoding="utf-8")
     with pytest.raises(SerializationError):
@@ -199,10 +184,7 @@ def test_csv_dict_body_and_headerless_table_can_be_used(tmp_path: Path):
 
 
 @pytest.mark.parametrize("extension", ["csv", "jsonl"])
-def test_repository_and_service_have_same_document_api(
-    tmp_path: Path,
-    extension: str,
-):
+def test_repository_and_service_have_same_document_api(tmp_path: Path, extension: str):
     repository = RowsRepository(
         model=Measurement,
         base_directory=tmp_path,
@@ -273,10 +255,7 @@ def test_save_without_metadata_cannot_erase_configured_csv_metadata(tmp_path: Pa
 
 
 @pytest.mark.parametrize("metadata", [{"version": 4}, {"version": 4, "device": [1, 2]}, {"version": 4, " ": 1}])
-def test_invalid_metadata_does_not_replace_existing_file(
-    tmp_path: Path,
-    metadata: dict[str, Any],
-):
+def test_invalid_metadata_does_not_replace_existing_file(tmp_path: Path, metadata: dict[str, Any]):
     repository = csv_repository(tmp_path, CsvKeyValueHeaderOptions.fixed_rows(2))
     repository.save_document("data.csv", RowsDocument(metadata={"version": 4, "device": "001"}, rows=[]))
     before = (tmp_path / "data.csv").read_bytes()
@@ -286,10 +265,7 @@ def test_invalid_metadata_does_not_replace_existing_file(
 
 
 @pytest.mark.parametrize("extension", ["csv", "jsonl"])
-def test_metadata_model_validation_and_alias_are_not_manual_casts(
-    tmp_path: Path,
-    extension: str,
-):
+def test_metadata_model_validation_and_alias_are_not_manual_casts(tmp_path: Path, extension: str):
     class AliasedMetadata(BaseModel):
         model_config = ConfigDict(populate_by_name=True)
         version: int = Field(alias="format_version")
@@ -382,10 +358,7 @@ def test_jsonl_append_preserves_metadata_and_mixed_model_identity(tmp_path: Path
 
 
 @pytest.mark.parametrize("bad_metadata", [None, [], "invalid", 1])
-def test_jsonl_rejects_invalid_metadata_before_append(
-    tmp_path: Path,
-    bad_metadata: object,
-):
+def test_jsonl_rejects_invalid_metadata_before_append(tmp_path: Path, bad_metadata: object):
     repository = RowsRepository(model=Measurement, base_directory=tmp_path)
     repository.save_document("data.jsonl", RowsDocument(metadata={}, rows=[Measurement(time=0, value=1)]))
     lines = (tmp_path / "data.jsonl").read_text().splitlines()

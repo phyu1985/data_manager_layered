@@ -39,11 +39,7 @@ class KvOptions:
         if any(not prefix or "\n" in prefix or "\r" in prefix for prefix in self.comment_prefixes):
             raise ConfigurationError("コメントの開始記号が不正です")
 
-    def with_value_header(self,
-        keys: Sequence[str],
-        *,
-        skip: int = 0,
-    ) -> KvOptions:
+    def with_value_header(self, keys: Sequence[str], *, skip: int = 0) -> KvOptions:
         """ 値だけのコメントへ、指定した順にキーを与える新しい設定を返す。
         """
         if isinstance(keys, str):
@@ -53,18 +49,12 @@ class KvOptions:
             raise ConfigurationError("値ヘッダには空欄・重複のないキー一覧が必要です")
         return self._with_header(names, skip)
 
-    def with_key_value_header(self,
-        *,
-        skip: int = 0,
-    ) -> KvOptions:
+    def with_key_value_header(self, *, skip: int = 0) -> KvOptions:
         """ コメント自身のキーを使う新しい設定を返す。外部のキー一覧は不要。
         """
         return self._with_header(None, skip)
 
-    def _with_header(self,
-        keys: tuple[str, ...] | None,
-        skip: int,
-    ) -> KvOptions:
+    def _with_header(self, keys: tuple[str, ...] | None, skip: int) -> KvOptions:
         """ 選択したヘッダ規則を保持する。モードとキー一覧の組合せは生成側で確定済み。
         """
         if type(skip) is not int or skip < 0:
@@ -90,10 +80,7 @@ class KvOptions:
         return self._header_skip
 
 
-def strip_inline_comment(
-    text: str,
-    prefixes: tuple[str, ...],
-) -> str:
+def strip_inline_comment(text: str, prefixes: tuple[str, ...]) -> str:
     """ 引用符の外で、空白の後にある記号だけを行末コメントとする。
     """
     quoted = False
@@ -138,10 +125,7 @@ class KvSerializer:
     標準書式へ正規化して保存する。正規化した出力は既定設定で読み込める。
     """
 
-    def __init__(self,
-        *,
-        options: KvOptions | None = None,
-    ):
+    def __init__(self, *, options: KvOptions | None = None):
         self._options = options or KvOptions()
 
     @property
@@ -180,10 +164,7 @@ class KvSerializer:
 
         return "\n".join(lines) + ("\n" if lines else "")
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> ModelValue:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
         """ ヘッダ値は区切りで分解せず、指定されたキーで本文と合わせる。
         """
         options = self._options
@@ -218,9 +199,7 @@ class KvSerializer:
         # 形式由来の配置をここで解消し、モデルには通常の階層辞書を渡す。
         return model_binding.restore_value(unflatten_fields(fields, separator=options.separator))
 
-    def _header_pairs(self,
-        values: list[str],
-    ) -> list[tuple[str, Any]]:
+    def _header_pairs(self, values: list[str]) -> list[tuple[str, Any]]:
         """ 確定したヘッダ方式に沿って、位置またはキーから値を取り出す。
         """
         options = self._options
@@ -236,10 +215,7 @@ class KvSerializer:
             raise SerializationError("ヘッダ項目に対応するコメント値がありません")
         return [(key, parse_text_value(value)) for key, value in zip(options.header_keys, selected)]
 
-    def _read_pair(self,
-        line: str,
-        location: str,
-    ) -> tuple[str, Any]:
+    def _read_pair(self, line: str, location: str) -> tuple[str, Any]:
         """ 先にキーと値を分け、値の中の行末コメントだけを取り除く。
         """
         options = self._options

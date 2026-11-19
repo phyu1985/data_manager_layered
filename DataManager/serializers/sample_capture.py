@@ -33,10 +33,7 @@ class PositionalCaptureSerializer:
     def supports_document_merge(self) -> bool:
         return False
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> ModelValue:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
         """ 位置でキーを付けるだけに留め、旧項目の改名や単位変更はキャストへ渡す。
         """
         lines = [line for line in serialized_text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
@@ -80,9 +77,7 @@ class CaptureCsvFormat:
     ファイルを開かず、Repositoryが一度取得した文字列を解析する。
     """
 
-    def decode(self,
-        text: str,
-    ) -> tuple[RawDocument, RawDocument]:
+    def decode(self, text: str) -> tuple[RawDocument, RawDocument]:
         """ 件数で位置を求め、マーカーでも照合してから後半へ進む。
         """
         try:
@@ -144,10 +139,7 @@ class CaptureCsvFormat:
         csv.writer(output, lineterminator="\n").writerows(records)
         return output.getvalue()
 
-    def encode(self,
-        first: RawDocument,
-        second: RawDocument,
-    ) -> str:
+    def encode(self, first: RawDocument, second: RawDocument) -> str:
         """ 全体の新規出力用。部分更新は行わず、数と列構成を再生成して照合する。
         """
         try:
@@ -181,11 +173,7 @@ class CaptureSectionSerializer:
     """ 共通の文法から指定した表だけを返す。キャッシュや他Repositoryの状態に依存しない。
     """
 
-    def __init__(self,
-        section: Literal["first", "second"],
-        *,
-        format_reader: CaptureCsvFormat | None = None,
-    ):
+    def __init__(self, section: Literal["first", "second"], *, format_reader: CaptureCsvFormat | None = None):
         if section not in {"first", "second"}:
             raise ConfigurationError("sectionはfirst / secondです")
         self._section = section
@@ -195,9 +183,7 @@ class CaptureSectionSerializer:
     def encoding(self) -> str:
         return "utf-8"
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         if model_binding.data_mode == "mixed":
             raise ConfigurationError("CAPTURE CSVの表は同じ行モデルに揃えてください")
 
@@ -212,16 +198,10 @@ class CaptureSectionSerializer:
         selected = sections[0 if self._section == "first" else 1]
         return RowsDocument(selected.metadata, [model_binding.restore_value(row) for row in selected.rows])
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         return self.loads_document(serialized_text, model_binding).rows
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         raise ConfigurationError("一方の表だけでは保存できません。CaptureCsvFileSerializerで全体を保存してください")
 
     def dumps_document(self,
@@ -245,10 +225,7 @@ class CaptureCsvFileSerializer:
     def supports_document_merge(self) -> bool:
         return False
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> ModelValue:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
         first, second = CaptureCsvFormat().decode(serialized_text)
         return model_binding.restore_value(
             {

@@ -33,19 +33,12 @@ class WaveformModelCodec(Generic[MetadataValue]):
     """ 現在メタを検証し、配列をJSON化せず版変換の辞書へ受け渡す。
     """
 
-    def __init__(self,
-        *,
-        metadata_model: type[MetadataValue],
-        version_field: str,
-        current_version: int,
-    ):
+    def __init__(self, *, metadata_model: type[MetadataValue], version_field: str, current_version: int):
         self._metadata = ModelBinding(metadata_model)
         self._version_field = version_field
         self._current_version = current_version
 
-    def decode(self,
-        value: dict[str, Any],
-    ) -> WaveformDocument[MetadataValue]:
+    def decode(self, value: dict[str, Any]) -> WaveformDocument[MetadataValue]:
         """ cast済みのメタと配列を、現在文書へ復元する。
         """
         array = value.get("data")
@@ -61,9 +54,7 @@ class WaveformModelCodec(Generic[MetadataValue]):
             retained_values=dict(cast(dict[str, Any], retained)),
         )
 
-    def encode(self,
-        value: WaveformDocument[MetadataValue],
-    ) -> dict[str, Any]:
+    def encode(self, value: WaveformDocument[MetadataValue]) -> dict[str, Any]:
         """ メタだけを辞書化し、配列は型と値を保ってcastへ渡す。
         """
         if not isinstance(cast(object, value.data), np.ndarray) or value.data.dtype.hasobject:
@@ -78,11 +69,7 @@ class WaveformModelCodec(Generic[MetadataValue]):
         }
 
 
-def copy_waveform(
-    value: dict[str, Any],
-    *,
-    protect_data: bool,
-) -> dict[str, Any]:
+def copy_waveform(value: dict[str, Any], *, protect_data: bool) -> dict[str, Any]:
     """ メタは複製し、大きな波形配列は共有する。保存時のcastには読取専用で渡す。
 
     読込直後の配列は外部へ未公開なので、そのまま編集可能な所有配列として引き継ぐ。

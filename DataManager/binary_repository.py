@@ -18,16 +18,10 @@ class BinarySerializer(Protocol[Value]):
     """ 値とバイト列を相互変換する契約。
     """
 
-    def dumps(self,
-        value: Value,
-        /,
-    ) -> bytes:
+    def dumps(self, value: Value, /) -> bytes:
         ...
 
-    def loads(self,
-        serialized: bytes,
-        /,
-    ) -> Value:
+    def loads(self, serialized: bytes, /) -> Value:
         ...
 
 
@@ -36,10 +30,7 @@ class FileBinaryReader(Protocol[ReadValue]):
     """ ファイル名を必要とする復号など、直接ファイルから読む追加契約。
     """
 
-    def load_file(self,
-        path: Path,
-        /,
-    ) -> ReadValue:
+    def load_file(self, path: Path, /) -> ReadValue:
         ...
 
 
@@ -48,11 +39,7 @@ class StreamBinaryWriter(Protocol[WriteValue]):
     """ 一時ファイルへ直接変換し、完成ファイル全体のbytes化を省く追加契約。
     """
 
-    def dump_to(self,
-        stream: BinaryIO,
-        value: WriteValue,
-        /,
-    ):
+    def dump_to(self, stream: BinaryIO, value: WriteValue, /):
         ...
 
 
@@ -73,9 +60,7 @@ class BinaryRepository(Generic[Value]):
         self._timeout = lock_timeout_seconds
         self._commit_guard = commit_guard
 
-    def _resolve(self,
-        path: str | Path,
-    ) -> tuple[Path, BinarySerializer[Value]]:
+    def _resolve(self, path: str | Path) -> tuple[Path, BinarySerializer[Value]]:
         """ 保存先と、拡張子に対応する変換担当を確定する。
         """
         target = resolve_file_path(self._directory, path)
@@ -84,9 +69,7 @@ class BinaryRepository(Generic[Value]):
             raise ConfigurationError(f"未対応の拡張子です: {target.suffix}")
         return target, serializer
 
-    def load(self,
-        path: str | Path,
-    ) -> Value:
+    def load(self, path: str | Path) -> Value:
         """ ファイルを読み、Serializerで値へ復元する。
         """
         target, serializer = self._resolve(path)
@@ -99,12 +82,7 @@ class BinaryRepository(Generic[Value]):
             serialized = target.read_bytes()
         return serializer.loads(serialized)
 
-    def save(self,
-        path: str | Path,
-        value: Value,
-        *,
-        overwrite: bool = False,
-    ):
+    def save(self, path: str | Path, value: Value, *, overwrite: bool = False):
         """ 一時ファイルへの変換完了後に、保存先を一括で置換する。
         """
         target, serializer = self._resolve(path)

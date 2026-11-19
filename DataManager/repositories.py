@@ -13,10 +13,12 @@ from typing import Any, Protocol, cast, overload, runtime_checkable
 
 import portalocker
 from pydantic import ValidationError
-from typing_extensions import Generic, TypeVar
+from typing_extensions import Generic
+from typing_extensions import TypeVar as DefaultTypeVar
 
 from DataManager.documents import MetadataValue, RowsDocument, normalize_row_slice
 from DataManager.errors import ConfigurationError, SerializationError
+from DataManager.encryption import FileProtection
 from DataManager.file_io import CommitGuard, lock_file, read_last_nonblank_line, resolve_file_path, validate_lock_timeout, write_file_atomically
 from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
 from DataManager.serializers.csv import CsvSerializer
@@ -49,10 +51,7 @@ class ObjectSerializer(Protocol):
     ) -> str:
         ...
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> ModelValue:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> ModelValue:
         ...
 
 
@@ -71,7 +70,7 @@ class ExactObjectSerializer(Protocol):
         ...
 
 
-SerializedValue = TypeVar("SerializedValue", str, bytes, default=str)
+SerializedValue = DefaultTypeVar("SerializedValue", str, bytes, default=str)
 
 
 class RowsSerializer(Protocol[SerializedValue]):
@@ -87,15 +86,10 @@ class RowsSerializer(Protocol[SerializedValue]):
     def encoding(self) -> str | None:
         ...
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         ...
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> SerializedValue:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> SerializedValue:
         ...
 
     def loads(self,
@@ -134,6 +128,7 @@ class ObjectRepository(Generic[ModelValue]):
     """ パスと拡張子でSerializerを選び、指定型の単一値を読み書きする。
 
     排他とアトミック保存を担当し、形式の解釈・モデル検証はSerializerへ委譲する。
+    encrypted=Trueではbytes境界で暗号化し、各操作のpasswordを使う。
     """
 
     def __init__(self,
@@ -145,6 +140,7 @@ class ObjectRepository(Generic[ModelValue]):
         template_name: str | Path | None = None,
         lock_timeout_seconds: float = 10,
         commit_guard: CommitGuard | None = None,
+        encrypted: bool = False,
     ):
         """ 使用可能なモデル、保存先の基準、形式別Serializerを固定する。
         """
@@ -158,6 +154,7 @@ class ObjectRepository(Generic[ModelValue]):
         self._base_directory = base_directory.resolve()
         self._lock_timeout_seconds = lock_timeout_seconds
         self._commit_guard = commit_guard
+        self._protection = FileProtection(encrypted=encrypted)
         self._template_directory = template_directory.resolve() if template_directory is not None else None
         self._template_name = template_name
         if template_name is not None and template_directory is None:
@@ -170,9 +167,7 @@ class ObjectRepository(Generic[ModelValue]):
             else default_object_serializers()
         )
 
-    def _resolve_path_and_serializer(self,
-        path: str | Path,
-    ) -> tuple[Path, ObjectSerializer]:
+    def _resolve_path_and_serializer(self, path: str | Path) -> tuple[Path, ObjectSerializer]:
         """ 基準ディレクトリと拡張子から、保存先と変換担当を決める。
         """
         target_path = resolve_file_path(self._base_directory, path)
@@ -183,26 +178,22 @@ class ObjectRepository(Generic[ModelValue]):
 
         return target_path, serializer
 
-    def load(self,
-        path: str | Path,
-    ) -> ModelValue:
+    def load(self, path: str | Path, *, password: str | None = None) -> ModelValue:
         """ ファイル内容を一度読み取り、生成時に指定した型の値へ復元する。
         """
         # パスと形式を先に確定し、この後は同じSerializerで文字コードと復元を揃える。
+        self._protection.check_password(password)
         target_path, serializer = self._resolve_path_and_serializer(path)
 
         # 対象ファイルをロックし、復元に使うテキストを読み込む。
         with lock_file(target_path, timeout_seconds=self._lock_timeout_seconds, read_only=True):
-            serialized_text = target_path.read_bytes().decode(serializer.encoding)
+            content = self._protection.decrypt(target_path.read_bytes(), password)
+            serialized_text = content.decode(serializer.encoding)
 
         # 読み取った内容は固定されているため、時間のかかる解析・検証はロック解放後に行う。
         return serializer.loads(serialized_text, self._model_binding)
 
-    def _read_template_text(self,
-        template_name: str | Path,
-        target_path: Path,
-        encoding: str,
-    ) -> str:
+    def _read_template_text(self, template_name: str | Path, target_path: Path, encoding: str) -> str:
         """ 固定ディレクトリ内のテンプレートを、一貫したスナップショットとして読む。
         """
         if self._template_directory is None:
@@ -229,6 +220,7 @@ class ObjectRepository(Generic[ModelValue]):
         overwrite: bool = False,
         merge_existing: bool = True,
         preserve_existing_comments: bool = False,
+        password: str | None = None,
     ):
         """ 単一値を保存する。既存ファイルの更新にはoverwrite=Trueが必要。
 
@@ -236,6 +228,7 @@ class ObjectRepository(Generic[ModelValue]):
         preserve_existing_comments=Trueなら、存続キーの既存コメントも引き継ぐ。
         """
         # 先に雛形を読み終え、保存先とは別のスナップショットとして扱う。
+        self._protection.check_password(password)
         target_path, serializer = self._resolve_path_and_serializer(path)
         template_text = None
 
@@ -262,6 +255,11 @@ class ObjectRepository(Generic[ModelValue]):
             if target_path.exists() and not overwrite:
                 raise FileExistsError(f"上書きは明示的な許可が必要です: {target_path}")
 
+            # 上書きでもパスワードを照合し、誤入力で別の鍵へ置き換えない。
+            existing_content = None
+            if self._protection.encrypted and target_path.exists():
+                existing_content = self._protection.decrypt(target_path.read_bytes(), password)
+
             # 保存先の既存内容は、上書き可否の確認から置換まで同じ排他内で扱う。
             existing_text = None
             if (
@@ -269,7 +267,8 @@ class ObjectRepository(Generic[ModelValue]):
                 and serializer.supports_document_merge
                 and target_path.exists()
             ):
-                existing_text = target_path.read_bytes().decode(serializer.encoding)
+                content = existing_content if existing_content is not None else target_path.read_bytes()
+                existing_text = content.decode(serializer.encoding)
 
             # 通常保存は値を合成し、版変換後は指定された項目だけで文書を作る。
             if not merge_existing and isinstance(serializer, ExactObjectSerializer):
@@ -288,19 +287,20 @@ class ObjectRepository(Generic[ModelValue]):
                 )
 
             # 文書全体を作れた場合だけ切り替え、変換途中の内容を保存先へ見せない。
-            serialized_content = serialized_text.encode(serializer.encoding)
+            serialized_content = self._protection.encrypt(serialized_text.encode(serializer.encoding), password)
             write_file_atomically(target_path, serialized_content, commit_guard=self._commit_guard)
 
 
 # 既存の[Row]表記を保ち、メタ型を指定しない場合はdictを使う。
-RepositoryMetadata = TypeVar("RepositoryMetadata", bound=SerializableValue, default=dict[str, Any])
+RepositoryMetadata = DefaultTypeVar("RepositoryMetadata", bound=SerializableValue, default=dict[str, Any])
 
 
 class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
     """ 指定型の一覧を読み書きし、行の解釈はSerializerへ委譲する。
 
     modelは行型、metadata_modelはload_documentの既定メタ型を固定する。
-    全件保存はアトミック置換、JSONL追記は排他中の直接書込み。
+    全件保存はアトミック置換、平文JSONLの直接追記は排他中の書込み。
+    encrypted=Trueの追記はappendで全件を書き直し、passwordは操作ごとに受け取る。
     追記の途中停止では末尾が不完全になる場合がある。
     """
 
@@ -312,6 +312,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         serializers_by_extension: Mapping[str, RowsSerializer[Any]] | None = None,
         lock_timeout_seconds: float = 10,
         commit_guard: CommitGuard | None = None,
+        encrypted: bool = False,
     ):
         """ 行とメタの復元型、保存先、形式別Serializerを固定する。
         """
@@ -325,6 +326,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         self._base_directory = base_directory.resolve()
         self._lock_timeout_seconds = lock_timeout_seconds
         self._commit_guard = commit_guard
+        self._protection = FileProtection(encrypted=encrypted)
 
         # 呼び出し元の対応表が変更されても、登録済みの形式が変わらないようコピーする。
         self._serializers_by_extension: dict[str, RowsSerializer[Any]] = (
@@ -346,9 +348,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         for serializer in self._serializers_by_extension.values():
             serializer.validate_model_configuration(self._model_binding)
 
-    def with_jsonl_models(self,
-        model_names: Sequence[str],
-    ) -> RowsRepository[ModelValue, RepositoryMetadata]:
+    def with_jsonl_models(self, model_names: Sequence[str]) -> RowsRepository[ModelValue, RepositoryMetadata]:
         """ 版変換前のdict用JSONLへ型名を接続し、元のRepositoryを変えずに返す。
         """
         if self._model_binding.data_mode != "dict":
@@ -366,11 +366,10 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             serializers_by_extension=serializers,
             lock_timeout_seconds=self._lock_timeout_seconds,
             commit_guard=self._commit_guard,
+            encrypted=self._protection.encrypted,
         )
 
-    def _resolve_path_and_serializer(self,
-        path: str | Path,
-    ) -> tuple[Path, RowsSerializer[Any]]:
+    def _resolve_path_and_serializer(self, path: str | Path) -> tuple[Path, RowsSerializer[Any]]:
         """ 基準ディレクトリと拡張子から、保存先と変換担当を決める。
         """
         target_path = resolve_file_path(self._base_directory, path)
@@ -385,16 +384,21 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         path: Path,
         serializer: RowsSerializer[Any],
         row_slice: slice | None = None,
+        *,
+        password: str | None = None,
     ) -> RowsDocument[dict[str, Any], ModelValue]:
-        """ 呼出側のロック下で一つの文書を読む。HDF5だけはdatasetから範囲を選択する。
+        """ 呼出側のロック下で一つの文書を読む。平文HDF5だけはdatasetから範囲を選択する。
         """
-        if isinstance(serializer, Hdf5RowsSerializer):
+        if isinstance(serializer, Hdf5RowsSerializer) and not self._protection.encrypted:
             return serializer.load_file(path, self._model_binding, row_slice=row_slice)
 
-        # テキスト形式は全件を復元してから選ぶ。メタは文書全体の値を保つ。
-        content = path.read_bytes()
-        serialized = content.decode(serializer.encoding) if serializer.encoding is not None else content
-        document = serializer.loads_document(serialized, self._model_binding)
+        # 暗号化時は全体を復号してから形式を解釈する。範囲指定でもメタ全体は保つ。
+        content = self._protection.decrypt(path.read_bytes(), password)
+        if isinstance(serializer, Hdf5RowsSerializer):
+            document = serializer.loads_document(content, self._model_binding)
+        else:
+            serialized = content.decode(serializer.encoding) if serializer.encoding is not None else content
+            document = serializer.loads_document(serialized, self._model_binding)
         selection = normalize_row_slice(row_slice, len(document.rows))
         return RowsDocument(metadata=document.metadata, rows=document.rows[selection])
 
@@ -403,10 +407,12 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         serializer: RowsSerializer[Any],
         rows: Sequence[ModelValue],
         metadata: dict[str, Any] | None,
+        *,
+        password: str | None = None,
     ):
         """ 呼出側のロック下で一時ファイルを完成させ、編集権を確認して置き換える。
         """
-        if isinstance(serializer, Hdf5RowsSerializer):
+        if isinstance(serializer, Hdf5RowsSerializer) and not self._protection.encrypted:
             # HDF5は一時ファイルへ直接書き、完成したbytesの二重保持を避ける。
             write_file_atomically(
                 path,
@@ -424,7 +430,8 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             if serializer.encoding is None:
                 raise ConfigurationError("文字列を返すSerializerにはencodingが必要です")
             content = content.encode(serializer.encoding)
-        write_file_atomically(path, content, commit_guard=self._commit_guard)
+        protected = self._protection.encrypt(content, password)
+        write_file_atomically(path, protected, commit_guard=self._commit_guard)
 
     def _save_rows(self,
         path: Path,
@@ -433,37 +440,44 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         metadata: dict[str, Any] | None,
         *,
         overwrite: bool,
+        password: str | None = None,
     ):
         """ 全件保存では、上書き許可の確認から置換まで同じロックを保持する。
         """
         with lock_file(path, timeout_seconds=self._lock_timeout_seconds):
             if path.exists() and not overwrite:
                 raise FileExistsError(f"上書きは明示的な許可が必要です: {path}")
-            self._write_rows(path, serializer, rows, metadata)
+            if self._protection.encrypted and path.exists():
+                self._protection.decrypt(path.read_bytes(), password)
+            self._write_rows(path, serializer, rows, metadata, password=password)
 
     def load(self,
         path: str | Path,
         *,
         row_slice: slice | None = None,
+        password: str | None = None,
     ) -> list[ModelValue]:
-        """ 一覧または指定行を返す。HDF5は必要な行だけをファイルから読む。
+        """ 一覧または指定行を返す。平文HDF5は必要な行だけをファイルから読む。
         """
+        self._protection.check_password(password)
         target, serializer = self._resolve_path_and_serializer(path)
         # 範囲指定の誤りは、ファイルを開く前に通知する。
         normalize_row_slice(row_slice, 0)
         with lock_file(target, timeout_seconds=self._lock_timeout_seconds, read_only=True):
-            return self._read_document(target, serializer, row_slice).rows
+            return self._read_document(target, serializer, row_slice, password=password).rows
 
     def save(self,
         path: str | Path,
         rows: Sequence[ModelValue],
         *,
         overwrite: bool = False,
+        password: str | None = None,
     ):
         """ 一覧全体を保存する。既存更新はoverwrite=Trueで許可する。
         """
+        self._protection.check_password(password)
         target, serializer = self._resolve_path_and_serializer(path)
-        self._save_rows(target, serializer, rows, None, overwrite=overwrite)
+        self._save_rows(target, serializer, rows, None, overwrite=overwrite, password=password)
 
     @overload
     def load_document(self,
@@ -471,6 +485,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         *,
         metadata_model: type[MetadataValue],
         row_slice: slice | None = None,
+        password: str | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue]:
         ...
 
@@ -479,6 +494,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         path: str | Path,
         *,
         row_slice: slice | None = None,
+        password: str | None = None,
     ) -> RowsDocument[RepositoryMetadata, ModelValue]:
         ...
 
@@ -487,14 +503,16 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         *,
         metadata_model: type[MetadataValue] | None = None,
         row_slice: slice | None = None,
+        password: str | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[RepositoryMetadata, ModelValue]:
         """ メタ全体と指定行を読み、構築時または呼出時のメタ型へ復元する。
         """
+        self._protection.check_password(password)
         target, serializer = self._resolve_path_and_serializer(path)
         # 範囲指定の誤りは、ファイルを開く前に通知する。
         normalize_row_slice(row_slice, 0)
         with lock_file(target, timeout_seconds=self._lock_timeout_seconds, read_only=True):
-            document = self._read_document(target, serializer, row_slice)
+            document = self._read_document(target, serializer, row_slice, password=password)
 
         # 本文の型はSerializer、メタの型はRepositoryの設定で確定する。
         try:
@@ -510,31 +528,35 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         *,
         overwrite: bool = False,
         metadata_by_alias: bool = False,
+        password: str | None = None,
     ):
         """ メタと本文を一体で保存する。変換失敗時には既存ファイルへ触れない。
         """
+        self._protection.check_password(password)
         target, serializer = self._resolve_path_and_serializer(path)
 
         # メタを保存用の辞書へ揃え、本文と同じ一時ファイルに含めて確定する。
         metadata = ModelBinding(type(document.metadata)).to_dict(document.metadata, by_alias=metadata_by_alias)
-        self._save_rows(target, serializer, document.rows, metadata, overwrite=overwrite)
+        self._save_rows(target, serializer, document.rows, metadata, overwrite=overwrite, password=password)
 
     def iter_documents(self,
         path: str | Path,
         *,
         chunk_size: int = 1000,
+        password: str | None = None,
     ) -> Generator[RowsDocument[RepositoryMetadata, ModelValue], None, None]:
-        """ メタ付きの行を分割して返す。HDF5は反復中だけ読取ファイルとロックを保持する。
+        """ メタ付きの行を分割して返す。平文HDF5は反復中だけ読取ファイルとロックを保持する。
 
         途中で終了する場合はcontextlib.closingでイテレーターを閉じる。
         他の形式は全件を読み終えてから分割する。
         """
         if type(chunk_size) is not int or chunk_size <= 0:
             raise ValueError("chunk_sizeには正の整数を指定してください")
+        self._protection.check_password(password)
         target, serializer = self._resolve_path_and_serializer(path)
 
         # HDF5は一つの読取ファイルを開いたまま分割する。途中終了でもclosingでファイルを閉じる。
-        if isinstance(serializer, Hdf5RowsSerializer):
+        if isinstance(serializer, Hdf5RowsSerializer) and not self._protection.encrypted:
             with (
                 lock_file(target, timeout_seconds=self._lock_timeout_seconds, read_only=True),
                 closing(serializer.iter_file(target, self._model_binding, chunk_size=chunk_size)) as chunks,
@@ -544,31 +566,31 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             return
 
         # 他の形式は全件の復元を終えてから分割し、反復中に別の保存内容が混ざらないようにする。
-        document = self.load_document(path)
+        document = self.load_document(path, password=password)
         for start in range(0, len(document.rows), chunk_size):
             yield RowsDocument(metadata=document.metadata, rows=document.rows[start:start + chunk_size])
 
     def update_document(self,
         path: str | Path,
         update: Callable[[RowsDocument[RepositoryMetadata, ModelValue]], RowsDocument[RepositoryMetadata, ModelValue]],
+        *,
+        password: str | None = None,
     ):
         """ 既存文書を読んで変更し、保存するまで一つのロックで保護する。
 
         updateは受け取った文書から新しい文書を返す。同じRepositoryのI/Oを中から呼ばない。
         """
+        self._protection.check_password(password)
         target, serializer = self._resolve_path_and_serializer(path)
         with lock_file(target, timeout_seconds=self._lock_timeout_seconds, purpose="update"):
             # 読取と置換の間へ別端末の保存が割り込まないよう、全過程を同じ排他区間に置く。
-            raw = self._read_document(target, serializer)
+            raw = self._read_document(target, serializer, password=password)
             current = RowsDocument(metadata=self._metadata_binding.restore_value(raw.metadata), rows=raw.rows)
             changed = update(current)
             metadata = ModelBinding(type(changed.metadata)).to_dict(changed.metadata, by_alias=False)
-            self._write_rows(target, serializer, changed.rows, metadata)
+            self._write_rows(target, serializer, changed.rows, metadata, password=password)
 
-    def append(self,
-        path: str | Path,
-        rows: Iterable[ModelValue],
-    ):
+    def append(self, path: str | Path, rows: Iterable[ModelValue], *, password: str | None = None):
         """ 既存のメタを保って行を追加する。失敗時に備え、全件を一時ファイルへ書き直す。
 
         新規作成はsave / save_documentを使う。JSONLで直接追記を優先する場合はappend_jsonlを使う。
@@ -581,16 +603,15 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         self.update_document(
             path,
             lambda document: RowsDocument(metadata=document.metadata, rows=[*document.rows, *added]),
+            password=password,
         )
 
-    def append_jsonl(self,
-        path: str | Path,
-        rows: Iterable[ModelValue],
-    ):
+    def append_jsonl(self, path: str | Path, rows: Iterable[ModelValue], *, password: str | None = None):
         """ 既存のJSONLへ、指定型の行を末尾追加する。
 
         型・値のエラーでは追記しないが、直接書き込み中のI/O障害では一部が残り得る。
         """
+        self._protection.check_password(password)
         target_path, serializer = self._resolve_path_and_serializer(path)
 
         if target_path.suffix.lower() != ".jsonl" or not isinstance(serializer, JsonlSerializer):
@@ -601,6 +622,10 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
 
         if not rows_to_append:
             return
+
+        # 暗号文へ平文を直接追記しない。全件置換のappendなら既存メタも保てる。
+        if self._protection.encrypted:
+            raise ConfigurationError("暗号化JSONLにはappendを使ってください。append_jsonlは平文専用です")
 
         # バッチ全体を変換し、型・値のエラーで途中まで追記しないようにする。
         serialized_data_lines = serializer.serialize_data_lines(rows_to_append, self._model_binding).encode(serializer.encoding)
@@ -625,11 +650,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             with self._commit_guard(target_path) if self._commit_guard is not None else nullcontext():
                 self._append_bytes(target_path, serialized_data_lines, needs_separator_newline)
 
-    def _append_bytes(self,
-        target_path: Path,
-        serialized_data_lines: bytes,
-        needs_separator_newline: bool,
-    ):
+    def _append_bytes(self, target_path: Path, serialized_data_lines: bytes, needs_separator_newline: bool):
         """ 所有権を確保した区間内でのみ追記する。I/O中の強制割込はしない。
         """
         # 領域外の読取側とも同期する。保存先のガードは呼出側が先に確保している。
@@ -645,10 +666,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             stream.flush()
             os.fsync(stream.fileno())
 
-    def _validate_existing_jsonl_file(self,
-        target_path: Path,
-        serializer: JsonlSerializer,
-    ) -> bool:
+    def _validate_existing_jsonl_file(self, target_path: Path, serializer: JsonlSerializer) -> bool:
         """ 既存JSONLへ追記できるか確認し、区切り改行の要否を返す。
 
         呼び出し元が保存先のロックを保持していることが前提。
@@ -688,19 +706,10 @@ class RowsFileRepository(Protocol[ModelValue]):
     """ 行一覧とメタ付き文書の共通契約。版変換の有無を利用側へ漏らさない。
     """
 
-    def load(self,
-        path: str | Path,
-        /,
-    ) -> list[ModelValue]:
+    def load(self, path: str | Path, /) -> list[ModelValue]:
         ...
 
-    def save(self,
-        path: str | Path,
-        rows: Sequence[ModelValue],
-        /,
-        *,
-        overwrite: bool = False,
-    ):
+    def save(self, path: str | Path, rows: Sequence[ModelValue], /, *, overwrite: bool = False):
         ...
 
     def load_document(self,

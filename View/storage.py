@@ -6,12 +6,7 @@ from pathlib import Path
 from UseCase.storage import LockCleanupReport, cleanup_storage, configure_storage
 
 
-def show_cleanup(
-    phase: str,
-    report: LockCleanupReport,
-    *,
-    always: bool = False,
-):
+def show_cleanup(phase: str, report: LockCleanupReport, *, always: bool = False):
     """ 使用中・失敗・対象外を区別し、清掃が必要だった場合の結果を表示する。
     """
     if not always and not report.removed and not report.remaining:

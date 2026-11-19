@@ -21,10 +21,7 @@ class SampleCommentCsvSerializer:
     読取専用。実際の独自形式を実装するときは、この文法部分を書き換える。
     """
 
-    def __init__(self,
-        *,
-        required_metadata: tuple[str, ...] = (),
-    ):
+    def __init__(self, *, required_metadata: tuple[str, ...] = ()):
         self._required_metadata = required_metadata
         self._table = CsvSerializer(options=CsvOptions(delimiter=" ", column_prefix="# "))
 
@@ -32,9 +29,7 @@ class SampleCommentCsvSerializer:
     def encoding(self) -> str:
         return self._table.encoding
 
-    def validate_model_configuration(self,
-        model_binding: ModelBinding[ModelValue],
-    ):
+    def validate_model_configuration(self, model_binding: ModelBinding[ModelValue]):
         """ 本文の対応モデルは委譲先のCSVと同じ条件に揃える。
         """
         self._table.validate_model_configuration(model_binding)
@@ -96,18 +91,12 @@ class SampleCommentCsvSerializer:
         rows = self._table.loads(serialized_text[start:], model_binding)
         return RowsDocument(metadata=metadata, rows=rows)
 
-    def loads(self,
-        serialized_text: str,
-        model_binding: ModelBinding[ModelValue],
-    ) -> list[ModelValue]:
+    def loads(self, serialized_text: str, model_binding: ModelBinding[ModelValue]) -> list[ModelValue]:
         """ Repositoryの通常読み込みにも同じ文書の本文を返す。
         """
         return self.loads_document(serialized_text, model_binding).rows
 
-    def dumps(self,
-        rows: Sequence[ModelValue],
-        model_binding: ModelBinding[ModelValue],
-    ) -> str:
+    def dumps(self, rows: Sequence[ModelValue], model_binding: ModelBinding[ModelValue]) -> str:
         """ 元形式の書式を推測して保存しない。出力先に合うSerializerを別に選ぶ。
         """
         raise ConfigurationError("SampleCommentCsvSerializerは読取専用です。出力用Serializerを別に構成してください")
