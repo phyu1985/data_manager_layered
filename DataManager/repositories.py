@@ -6,10 +6,10 @@ ModelBindingが辞書とモデルを相互変換する。業務フィールド�
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from contextlib import closing, nullcontext
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 import os
 from pathlib import Path
-from typing import Any, Protocol, cast, overload, runtime_checkable
+from typing import Any, Protocol, TypeVar, cast, overload, runtime_checkable
 
 import portalocker
 from pydantic import ValidationError
@@ -19,6 +19,7 @@ from typing_extensions import TypeVar as DefaultTypeVar
 from DataManager.documents import MetadataValue, RowsDocument, normalize_row_slice
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.encryption import FileProtection
+from DataManager.external_editing import PlaintextEdit, view_plaintext
 from DataManager.file_io import CommitGuard, lock_file, read_last_nonblank_line, resolve_file_path, validate_lock_timeout, write_file_atomically
 from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
 from DataManager.serializers.csv import CsvSerializer
@@ -292,6 +293,7 @@ class ObjectRepository(Generic[ModelValue]):
 
 
 # 既存の[Row]表記を保ち、メタ型を指定しない場合はdictを使う。
+EditValue = TypeVar("EditValue")
 RepositoryMetadata = DefaultTypeVar("RepositoryMetadata", bound=SerializableValue, default=dict[str, Any])
 
 
@@ -394,13 +396,104 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
 
         # 暗号化時は全体を復号してから形式を解釈する。範囲指定でもメタ全体は保つ。
         content = self._protection.decrypt(path.read_bytes(), password)
-        if isinstance(serializer, Hdf5RowsSerializer):
-            document = serializer.loads_document(content, self._model_binding)
-        else:
-            serialized = content.decode(serializer.encoding) if serializer.encoding is not None else content
-            document = serializer.loads_document(serialized, self._model_binding)
+        document = self._decode_document(content, serializer)
         selection = normalize_row_slice(row_slice, len(document.rows))
         return RowsDocument(metadata=document.metadata, rows=document.rows[selection])
+
+    def _decode_document(self, content: bytes, serializer: RowsSerializer[Any]) -> RowsDocument[dict[str, Any], ModelValue]:
+        """ 保存形式の原文から本文とメタを復元する。
+        """
+        encoding = serializer.encoding
+        serialized = content.decode(encoding) if encoding is not None else content
+        return serializer.loads_document(serialized, self._model_binding)
+
+    def _restore_metadata(self,
+        document: RowsDocument[dict[str, Any], ModelValue],
+        binding: ModelBinding[MetadataValue],
+    ) -> RowsDocument[MetadataValue, ModelValue]:
+        """ 本文を保ち、メタを指定モデルへ復元する。
+        """
+        try:
+            return RowsDocument(metadata=binding.restore_value(document.metadata), rows=document.rows)
+        except (ValidationError, SerializationError) as error:
+            raise SerializationError(f"メタ情報のモデル検証に失敗しました: {error}") from error
+
+    def _external_target(self, path: str | Path) -> tuple[Path, RowsSerializer[Any]]:
+        """ 外部テキストエディタで扱える形式だけを受け付ける。
+        """
+        target, serializer = self._resolve_path_and_serializer(path)
+        if serializer.encoding is None:
+            raise ConfigurationError(f"外部テキストエディタで扱えない形式です: {target.suffix}")
+        return target, serializer
+
+    @overload
+    def edit_external(self,
+        path: str | Path,
+        *,
+        password: str | None = None,
+        force: bool = False,
+        temporary_directory: Path | None = None,
+    ) -> AbstractContextManager[PlaintextEdit[RowsDocument[RepositoryMetadata, ModelValue]]]:
+        ...
+
+    @overload
+    def edit_external(self,
+        path: str | Path,
+        *,
+        decode: Callable[[RowsDocument[RepositoryMetadata, ModelValue]], EditValue],
+        password: str | None = None,
+        force: bool = False,
+        temporary_directory: Path | None = None,
+    ) -> AbstractContextManager[PlaintextEdit[EditValue]]:
+        ...
+
+    @contextmanager
+    def edit_external(self,
+        path: str | Path,
+        *,
+        decode: Callable[[RowsDocument[RepositoryMetadata, ModelValue]], EditValue] | None = None,
+        password: str | None = None,
+        force: bool = False,
+        temporary_directory: Path | None = None,
+    ) -> Generator[PlaintextEdit[RowsDocument[RepositoryMetadata, ModelValue] | EditValue], None, None]:
+        """ 本文・メタを検証し、decodeの指定時は上位のモデルにも復元する。
+        """
+        target, serializer = self._external_target(path)
+
+        def validate(content: bytes) -> RowsDocument[RepositoryMetadata, ModelValue] | EditValue:
+            document = self._restore_metadata(self._decode_document(content, serializer), self._metadata_binding)
+            return document if decode is None else decode(document)
+
+        with PlaintextEdit[RowsDocument[RepositoryMetadata, ModelValue] | EditValue].open(
+            target,
+            encrypted=self._protection.encrypted,
+            password=password,
+            validate=validate,
+            commit_guard=self._commit_guard,
+            temporary_directory=temporary_directory,
+            lock_timeout_seconds=self._lock_timeout_seconds,
+            force=force,
+        ) as editing:
+            yield editing
+
+    @contextmanager
+    def view_external(self,
+        path: str | Path,
+        *,
+        password: str | None = None,
+        temporary_directory: Path | None = None,
+    ) -> Generator[Path, None, None]:
+        """ 保存されているテキスト原文を読み取り専用の一時コピーで渡す。
+        """
+        target, _ = self._external_target(path)
+        with view_plaintext(
+            target,
+            encrypted=self._protection.encrypted,
+            password=password,
+            temporary_directory=temporary_directory,
+            lock_timeout_seconds=self._lock_timeout_seconds,
+        ) as working_path:
+            yield working_path
 
     def _write_rows(self,
         path: Path,
@@ -515,12 +608,9 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             document = self._read_document(target, serializer, row_slice, password=password)
 
         # 本文の型はSerializer、メタの型はRepositoryの設定で確定する。
-        try:
-            if metadata_model is None:
-                return RowsDocument(metadata=self._metadata_binding.restore_value(document.metadata), rows=document.rows)
-            return RowsDocument(metadata=ModelBinding(metadata_model).restore_value(document.metadata), rows=document.rows)
-        except (ValidationError, SerializationError) as error:
-            raise SerializationError(f"メタ情報のモデル検証に失敗しました: {error}") from error
+        if metadata_model is None:
+            return self._restore_metadata(document, self._metadata_binding)
+        return self._restore_metadata(document, ModelBinding(metadata_model))
 
     def save_document(self,
         path: str | Path,

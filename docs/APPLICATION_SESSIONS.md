@@ -24,6 +24,17 @@ python -m View.session_flow application.json datasets/sample01 yamada
 
 実際のSMB共有では、別端末からの同時取得、プロセス強制終了、回線断後の再取得を確認してください。共有との接続が切れた場合は作業を閉じ、接続が戻ってから再ログインします。
 
+## PySide6で画面を切り替える例
+
+```powershell
+python -m pip install -r requirements-gui.txt
+python -m examples.pyside_analysis_session
+```
+
+画面で「解析を開始」してから「別の作業窓口から編集を試す」を押すと、同じフォルダの編集権は取得できません。「解析して結果確認へ」で画面を切り替え、必要なら「解析画面へ戻る」から戻れます。その間も別の窓口からの編集は拒否されます。「確認順を保存して完了」または「作業を取り消す」の後にもう一度試すと、編集を開始できます。
+
+ウィンドウが `ExitStack` を持ち、開始時に `AnalysisWorkspace.edit()` を開きます。二つの `QWidget` は、それぞれ一度だけ作ったユースケースと同じ `AppContext` を使います。画面切替は `QStackedWidget` の表示を変え、完了・取消・ウィンドウ終了で編集を閉じます。保存結果を残す場合は `python -m examples.pyside_analysis_session outputs/gui-session` のように新規フォルダを指定します。[実行例のコード](../examples/pyside_analysis_session.py)
+
 ## 保持するものと寿命
 
 | 部品 | 保持するもの | 寿命 |

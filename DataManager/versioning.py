@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Generic, TypeVar, cast, overload
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ValidationError
 from DataManager.binary_repository import BinaryRepository
 from DataManager.waveform_models import WaveformDocument, WaveformModelCodec, copy_waveform
 from DataManager.errors import ConfigurationError, SerializationError
+from DataManager.external_editing import PlaintextEdit
 from DataManager.repositories import ObjectRepository, RowsRepository
 from DataManager.documents import MetadataValue, RowsDocument, normalize_row_slice
 from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
@@ -553,6 +555,33 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         current = {**current, "metadata": normalized.metadata, "rows": normalized.rows}
 
         return self._document(self._converter.convert(current, target_version=version))
+
+    def edit_external(self,
+        path: str | Path,
+        *,
+        password: str | None = None,
+        force: bool = False,
+        temporary_directory: Path | None = None,
+    ) -> AbstractContextManager[PlaintextEdit[RowsDocument[MetadataValue, ModelValue]]]:
+        """ 保存形式で編集し、現行モデルまで復元できることを反映前に確認する。
+        """
+        return self._repository.edit_external(
+            path,
+            decode=self._decode_document,
+            password=password,
+            force=force,
+            temporary_directory=temporary_directory,
+        )
+
+    def view_external(self,
+        path: str | Path,
+        *,
+        password: str | None = None,
+        temporary_directory: Path | None = None,
+    ) -> AbstractContextManager[Path]:
+        """ 保存版の原文を参照する。
+        """
+        return self._repository.view_external(path, password=password, temporary_directory=temporary_directory)
 
     def load(self,
         path: str | Path,

@@ -50,7 +50,7 @@ class EditorInfo:
 class Storage:
     """ 全クライアントが同じ保存領域から管理場所を決定する入口。
 
-    初期化は明示操作。通常のopen/discoverで別の管理場所を自動作成しない。
+    初期化はselectまたはinitializeで行う。findとdiscoverは既存の管理場所を探す。
     guard数・管理パスはプロトコルの固定値で、アプリ版ごとに変更しない。
     """
 
@@ -59,6 +59,7 @@ class Storage:
     _CONTROL_NAME = "application_control"
 
     def __init__(self, root: Path):
+        # 既存領域を開く。識別ファイルと管理フォルダがそろっていることを確認する。
         self._root = root.resolve()
         protocol, self._storage_id = self._read_descriptor(self._root)
         if protocol != self._PROTOCOL:
@@ -94,6 +95,7 @@ class Storage:
     def select(cls, root: Path) -> Storage:
         """ 利用者が選んだデータ保存先を設定し、既存領域内なら同じ管理場所を使う。
         """
+        # 子フォルダから選択しても、初期化済みの親があれば同じ排他の範囲を使う。
         return cls.find(root) or cls.initialize(root)
 
     @classmethod
@@ -113,7 +115,7 @@ class Storage:
         if any((control / "editors").iterdir()):
             raise ConfigurationError("編集者情報が残っています。所有者と復旧内容を確認してから移行してください")
 
-        # 旧ガードをすべて確保してから規約を切り替える。起動中の旧版があれば移行しない。
+        # 旧ガードをすべて確保してから規約を切り替える。使用中のガードがあれば取得失敗で中断する。
         with ExitStack() as stack:
             guards = sorted((control / "guards").glob("*.lock"))
             for guard in guards:
@@ -146,13 +148,21 @@ class Storage:
     def root(self) -> Path:
         return self._root
 
+    @property
+    def control_directory(self) -> Path:
+        """ ガードや編集者情報を調査するときに参照する管理フォルダのパス。
+        """
+        return self._control
+
     @classmethod
     def initialize(cls, root: Path) -> Storage:
-        """ 保守操作として保存領域を一度だけ作る。既存の識別情報は上書きしない。
+        """ 指定したルートに保存領域を初期設定する。設定済みなら既存の領域を開く。
         """
         root = root.resolve()
         root.mkdir(parents=True, exist_ok=True)
         descriptor = root / "storage.json"
+
+        # 再設定しても領域IDを維持する。途中まで作られた管理場所は運用者が確認する。
         if descriptor.exists():
             return cls(root)
         if cls.find(root.parent) is not None:
@@ -187,6 +197,7 @@ class Storage:
     def discover(cls, path: Path) -> Storage:
         """ 編集を開始する際は初期化済みの保存領域を必須にする。
         """
+        # 開く側で設定漏れを検出する。ここから別の管理場所を作ると端末間で排他が分かれる。
         storage = cls.find(path)
         if storage is None:
             raise ConfigurationError("保存領域が未設定です。先にデータ保存先をpython -m View.storage 保存先で設定してください")
@@ -237,6 +248,7 @@ class Storage:
             LockCleanupIssue(path=path, kind="unsafe", reason="既知のガード名ではありません")
                             for path in entries if path.suffix == ".lock" and path.name not in names
         )
+        # ファイルの存在だけでは使用中か分からない。I/O層で取得可否とファイルの同一性を確認してから回収する。
         report = cleanup_lock_files(sorted(paths))
         return LockCleanupReport(removed=report.removed, remaining=report.remaining + unknown)
 
@@ -275,6 +287,8 @@ class Storage:
     ) -> Generator[LockInfo, None, None]:
         """ 管理領域で排他し、ガードへ記録した取得者情報を返す。
         """
+        # pathはガードを選ぶキー。OSが排他するのはguards内の.lockで、データ本体への直接I/Oには及ばない。
+        # Repositoryなど、同じガードを取得してから処理する呼出元同士がここで競合する。
         with self._guard(path, "file", timeout, purpose=purpose) as info:
             yield info
 
@@ -314,6 +328,7 @@ class Storage:
     def editor(self, directory: Path) -> EditorInfo | None:
         """ 存在だけでロック中と判断せず、短時間の排他中に所有者情報を読む。
         """
+        # 登録の追加・引継ぎ・終了と同じガードで読む。残存記録も所有者情報としてそのまま返す。
         with self._guard(directory, "editor"):
             return self._read_owner(directory)
 
@@ -322,6 +337,7 @@ class Storage:
         """ 対象フォルダの編集権を取得し、終了時は自分の情報だけを片付ける。
         """
         # 共有管理場所を確認し、今回の編集を識別する所有者情報を作る。
+        # フォルダの相対パスごとに登録するため、親や子の編集権までは取得しない。
         self._check_configuration()
         directory = directory.resolve()
         owner = EditorInfo(
@@ -333,7 +349,7 @@ class Storage:
             datetime.now(timezone.utc).isoformat(),
         )
 
-        # 短時間の排他内で権利を取得・引き継ぎ、編集期間はセッションIDで識別する。
+        # 所有者の確認と登録を同じガード内で行う。空きの確認と登録を分けると、2端末が同時に取得できてしまう。
         with self._guard(directory, "editor"):
             self._check_configuration()
             previous = self._read_owner(directory)
@@ -342,7 +358,8 @@ class Storage:
             # force時も既存プロセスは終了させない。所有者を入れ替え、旧セッションの保存を失効させる。
             write_file_atomically(self._owner_path(directory), json.dumps(owner.__dict__).encode("utf-8"))
 
-        # 編集自体はOSロックを持ち続けず、節目と保存確定時に権利を検証する。
+        # ガードを解放してから作業を渡す。編集中に保持するのは対象フォルダの所有者記録で、
+        # 編集を始める別の呼出元はこの記録を見て競合を判定する。
         guard_path = self._guard_path(directory, "editor")
         session = EditSession(
             directory,
@@ -354,7 +371,8 @@ class Storage:
         try:
             yield session
         finally:
-            # 強制引継ぎ後は新所有者の情報を消さず、自分の権利だけを片付ける。
+            # 通常終了・例外のどちらも、現在の所有者を同じガード内で読み直す。
+            # 自分のセッションIDが一致する場合だけ消し、引継ぎ先の登録を保護する。
             with self._guard(directory, "editor"):
                 current = self._read_owner(directory)
                 if current is not None and current.session_id == owner.session_id:
@@ -396,6 +414,7 @@ class EditSession:
     def check(self):
         """ 編集処理の節目で権利を確認する。保存時には別途同じ排他内で再確認する。
         """
+        # この節目の確認だけでガードを解放する。後続の保存にはcommit_guardで再照合が必要になる。
         with self._guard_sessions([self]):
             pass
 
@@ -403,11 +422,12 @@ class EditSession:
     def commit_guard(self, target: Path) -> Generator[None, None, None]:
         """ 別フォルダへ出力するときも、元の権利と出力先の権利を同時に確認する。
         """
+        # 出力先が編集中のフォルダと同じかを判定し、追加の編集権が必要かを決める。
         target = target.resolve()
         same_directory = target.parent == self._directory or (
             target.parent.exists() and self._directory.exists() and target.parent.samefile(self._directory)
         )
-        # 編集開始時に確認済みでも、保存までに強制引継ぎされ得る。置換が終わるまで再確認を保護する。
+        # 所有者の再確認から呼出元の書込み確定までを一つのガードで囲み、その間の引継ぎを防ぐ。
         if same_directory:
             with self._guard_sessions([self], purpose="commit"):
                 yield
@@ -429,7 +449,8 @@ class EditSession:
     ) -> Generator[None, None, None]:
         """ 固定順で取得し、異なるマウント表記でも同じガードを二重取得しない。
         """
-        # 必要なロックを重複なく集め、毎回同じ順序で取得する。
+        # 元と出力先のガードを一定順に取得して、互いに相手の解放を待つ状況を防ぐ。
+        # 同じ枠に割り当てられたガードはまとめて取得する。
         guards = {session._guard_key: session._guard_path for session in sessions}
         with ExitStack() as stack:
             for key in sorted(guards):

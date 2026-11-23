@@ -36,58 +36,65 @@ Rowsのload / save / load_document / save_document / iter_documents / append / u
 
 拡張子は元の`.csv / .json / .yaml`などを維持し、構成で暗号化を識別します。暗号化ファイルは通常のCSVとして直接開けません。旧FileServiceはパスワード引数を中継しないため、この機能はRepository / Filesから使います。
 
-## 外部エディタで利用者一覧を編集する
+## 外部エディタで行文書・テキストを編集・参照する
 
-```mermaid
-flowchart TD
-    Start[Viewで編集開始] --> Owner[AccountEditorで編集権を取得]
-    Owner --> Plain[AccountFilesで復号し端末の一時CSVへ]
-    Plain --> Editor[外部エディタを起動]
-    Editor --> Done[Viewで完了を受け取る]
-    Done --> Validate[CSV・UserModel・ID重複を検証]
-    Validate -->|失敗| Editor
-    Validate -->|成功| Commit[元ファイルの変更と編集権を確認]
-    Commit --> Encrypt[原文を暗号化しアトミック置換]
-    Encrypt --> Close[一時CSVを削除・編集権を解放]
+| 対象 | 編集 | 読み取り専用で参照 | applyの戻り値 |
+|---|---|---|---|
+| RowsRepository / VersionedRowsRepository のテキスト形式 | edit_rows(repository, path) | view_rows(repository, path) | 本文とメタを持つRowsDocument |
+| メモなどのテキストファイル | edit_text(path, encoding="utf-8") | view_text(path) | デコード済みの文字列 |
+
+RowsではCSV・JSONL・YAMLやRepositoryに登録済みのテキスト形式を使えます。HDF5などのバイナリ形式は通常のRepository操作で扱います。版付きRowsでは保存版の原文を開き、反映前に現在のモデルへ復元できることを確認します。
+
+```python
+from UseCase.external_editing import edit_rows, edit_text, view_rows, view_text
+
+# repository は対象の保存形式・行モデル・メタモデルで構成済み
+with edit_rows(repository, "readings.csv") as editor:
+    editor.launch()
+    input("エディタで保存して閉じてからEnterを押してください。")
+    document = editor.apply()
+
+with edit_text(notes_path, encoding="utf-8-sig") as editor:
+    editor.launch()
+    input("エディタで保存して閉じてからEnterを押してください。")
+    text = editor.apply()
+
+with view_rows(repository, "readings.csv") as viewer:
+    viewer.launch()
+    input("エディタを閉じてからEnterを押してください。")
+
+with view_text(notes_path) as viewer:
+    viewer.launch()
+    input("エディタを閉じてからEnterを押してください。")
 ```
 
-AccountEditor.openは作業全体を囲みます。launchはWindowsでメモ帳を起動し、戻りを待ちません。Linuxなどでは実行ファイルと引数の一覧をcommandへ渡します。パスは末尾に追加し、シェルは介しません。
+launchはWindowsでメモ帳を起動し、すぐに戻ります。他の環境では実行ファイルと引数の一覧をcommandへ渡します。作業用パスは引数の末尾に付きます。暗号化されたRowsではRepositoryにencrypted=Trueを設定してpasswordを渡します。テキストではedit_text / view_textにencrypted=Trueとpasswordを渡します。
 
-検証に使ったbytesをそのまま保存するため、列順・引用・改行・BOMをdumpで作り直しません。UTF-8のBOMあり・なしを扱います。パスワードを取得する機能と、ログインの利用者選択・認証は別です。
+反映では、編集後の原文を検証してからアトミックに置換するため、列順・引用・改行・BOMが保たれます。ExternalEditValidationErrorでは同じ作業コピーを修正して再試行できます。原本が更新・削除された場合や編集権が失効した場合は、作業を開き直してください。設定済みの共有領域では編集権を取得し、単独ファイルの編集では反映時にファイルロックと原本の変更確認を使います。
 
-### CLIで操作する
+参照では読み取り専用属性を付けた一時コピーを開き、共有の編集権は取得しません。view_rows / view_textの戻り値にはapplyがありません。エディタが別名保存を許可する場合でも、その操作はこの参照経路から原本に反映されません。
 
-共有領域に暗号化済みのaccounts/user.csvがある場合：
+GUIでは画面側でExitStackを維持し、edit_rows / edit_textをenter_contextへ渡します。完了ボタンでapplyを呼び、成功・取消・画面終了でExitStackを閉じます。参照の場合はview_rows / view_textを渡し、表示を終えたときに閉じます。
+
+### 利用者一覧のCLI
+
+既存のCLIはuser.csv固有のIDの一意性とパスワードハッシュの検証を引き続き行います。編集ではメモ帳で保存・終了してからEnterを押すと反映し、openで再起動、cancelで取消できます。
 
 ```powershell
 python -m View.account_editor D:/analysis-data/accounts
+python -m View.account_editor D:/analysis-data/accounts --read-only
 ```
-
-メモ帳で保存・終了してからCLIでEnterを押すと検証・反映します。openは再起動、cancelは取消です。検証エラーでは元ファイルを保ち再編集できます。元ファイルの変更や編集権失効では反映を中止し、開き直します。強制引継ぎは所有者を確認したうえで--forceを使います。
-
-### GUIのボタンへ接続する
-
-画面管理側がExitStackを保持し、編集開始時に次を実行します。
-
-```python
-editor = editing_scope.enter_context(
-    AccountEditor.open(accounts_directory, password=password),
-)
-editor.launch()
-```
-
-完了ボタンでeditor.applyを呼びます。AccountEditValidationErrorならエラー表示だけを行い、scopeを閉じずに再編集します。成功・取消・画面終了ではediting_scope.closeを呼びます。メモ帳のプロセス終了だけを保存の確定条件にはしません。実GUIそのものはこのプロジェクトに含めていません。
 
 ## 実装と制約
 
 | ファイル | 担当 |
 |---|---|
 | [encryption.py](../DataManager/encryption.py) | 平文・暗号文の変換と認証 |
-| [repositories.py](../DataManager/repositories.py) | 暗号を含むロック・保存手順 |
-| [external_editing.py](../DataManager/external_editing.py) | 一時CSV、同じbytesの検証・保存、元ファイルの変更検出 |
-| [accounts.py](../DataManager/accounts.py) | user.csvの構成とIDの一意性 |
-| [account_editing.py](../UseCase/account_editing.py) | 編集権、起動、再試行可能な検証エラー |
-| [View/account_editor.py](../View/account_editor.py) | 完了・再編集・取消の模擬操作 |
+| [repositories.py](../DataManager/repositories.py) | 形式・モデルに応じた検証とファイル入出力 |
+| [external_editing.py](../DataManager/external_editing.py) | 作業コピー、編集権、原本の変更検出と原文の置換 |
+| [accounts.py](../DataManager/accounts.py) | user.csvの構成と利用者一覧の検証 |
+| [UseCase/external_editing.py](../UseCase/external_editing.py) | 編集・参照の共通窓口とエディタの起動 |
+| [View/account_editor.py](../View/account_editor.py) | 利用者一覧の編集・参照CLI |
 
 ファイルの暗号形式は版1で、scrypt（n=2^17、r=8、p=1）から32byte鍵を導出し、AES-256-GCMを使います。毎回16byte saltと12byte nonceを生成し、識別ヘッダも認証します。業務データのversionとは独立です。方式の詳細は[cryptographyのAEAD](https://cryptography.io/en/stable/hazmat/primitives/aead/)と[鍵導出](https://cryptography.io/en/stable/hazmat/primitives/key-derivation-functions/)を参照してください。
 

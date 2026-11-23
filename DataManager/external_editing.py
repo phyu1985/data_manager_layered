@@ -3,23 +3,74 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import hashlib
 import os
 from pathlib import Path
+import stat
 from tempfile import TemporaryDirectory
 from typing import Generic, TypeVar
 
 from DataManager.encryption import FileProtection
-from DataManager.errors import SerializationError
+from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.file_io import CommitGuard, lock_file, write_file_atomically
+from DataManager.storage import EditSession, Storage
 
-Value = TypeVar("Value")
+Value = TypeVar("Value", covariant=True)
 
 
 class ExternalEditConflictError(SerializationError):
     """ 編集開始後に元ファイルが変わり、上書きを中止したことを示す。
     """
+
+
+def _read_plaintext(target: Path, protection: FileProtection, password: str | None, timeout: float) -> tuple[bytes, bytes]:
+    """ 読取ロック中に原本の内容を取得し、同じスナップショットを復号する。
+    """
+    with lock_file(target, timeout_seconds=timeout, read_only=True):
+        original = target.read_bytes()
+
+    return original, protection.decrypt(original, password)
+
+
+@contextmanager
+def _working_copy(
+    name: str,
+    content: bytes,
+    temporary_directory: Path | None,
+    *,
+    read_only: bool = False,
+) -> Generator[Path, None, None]:
+    """ エディタへ渡す平文をセッションごとに分離し、終了時に削除する。
+    """
+    with TemporaryDirectory(prefix="data-manager-edit-", dir=temporary_directory) as temporary:
+        path = Path(temporary) / name
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(content)
+
+        if read_only:
+            path.chmod(stat.S_IRUSR)
+        yield path
+
+
+@contextmanager
+def view_plaintext(
+    target: Path,
+    *,
+    encrypted: bool = False,
+    password: str | None = None,
+    temporary_directory: Path | None = None,
+    lock_timeout_seconds: float = 10,
+) -> Generator[Path, None, None]:
+    """ 編集権を取らず、読取専用の一時コピーを参照期間だけ公開する。
+    """
+    target = target.resolve()
+    protection = FileProtection(encrypted=encrypted)
+    protection.check_password(password)
+    _, plaintext = _read_plaintext(target, protection, password, lock_timeout_seconds)
+    with _working_copy(target.name, plaintext, temporary_directory, read_only=True) as path:
+        yield path
 
 
 class PlaintextEdit(Generic[Value]):
@@ -37,6 +88,8 @@ class PlaintextEdit(Generic[Value]):
         password: str | None,
         validate: Callable[[bytes], Value],
         commit_guard: CommitGuard | None,
+        session: EditSession | None,
+        lock_timeout_seconds: float,
     ):
         """ 原本の照合値と今回の編集に必要な処理を、一つの寿命で保持する。
         """
@@ -47,6 +100,8 @@ class PlaintextEdit(Generic[Value]):
         self._password = password
         self._validate = validate
         self._commit_guard = commit_guard
+        self._session = session
+        self._lock_timeout_seconds = lock_timeout_seconds
         self._closed = False
         self._applied = False
 
@@ -60,27 +115,30 @@ class PlaintextEdit(Generic[Value]):
         validate: Callable[[bytes], Value],
         commit_guard: CommitGuard | None = None,
         temporary_directory: Path | None = None,
+        lock_timeout_seconds: float = 10,
+        force: bool = False,
     ) -> Generator[PlaintextEdit[Value], None, None]:
-        """ 復号に成功してから編集用ファイルを作り、正常・取消・例外で片付ける。
+        """ 編集権と平文コピーを確保し、applyでのみ原本を更新する。
         """
-        # 1. 原本の暗号文と、編集開始時点の平文を取得する。原本自体は変更しない。
-        # このファイルロックは読取中だけ保持し、エディタ操作の間は解放しておく。
         target = target.resolve()
         protection = FileProtection(encrypted=encrypted)
-        with lock_file(target, timeout_seconds=10, read_only=True):
-            original = target.read_bytes()
-            plaintext = protection.decrypt(original, password)
+        protection.check_password(password)
 
-        # 2. エディタで開ける実ファイルを作る。既定は端末の一時領域で、一編集ごとに分離する。
-        # TemporaryDirectoryのwithを抜けると、中のCSVを含めて一時フォルダが削除される。
-        with TemporaryDirectory(prefix="data-manager-edit-", dir=temporary_directory) as temporary:
-            working_path = Path(temporary) / target.name
-            descriptor = os.open(working_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(descriptor, "wb") as stream:
-                stream.write(plaintext)
+        with ExitStack() as scope:
+            # 呼出側に編集権がある場合はそのガードを使い、二重取得を避ける。
+            session = None
+            if commit_guard is not None:
+                if force:
+                    raise ConfigurationError("commit_guardを指定した編集ではforceを使えません")
+            else:
+                storage = Storage.discover(target.parent) if force else Storage.find(target.parent)
+                if storage is not None:
+                    session = scope.enter_context(storage.edit(target.parent, force=force))
+                    commit_guard = session.commit_guard
 
-            # 3. 原本の比較情報・パスワード・検証処理を、今回の編集窓口へまとめる。
-            # validateはAccountFilesから渡された関数で、編集後のapplyから呼び出す。
+            # 読取ロックはコピーの取得時だけ保持する。共有の編集権はwith終了まで維持する。
+            original, plaintext = _read_plaintext(target, protection, password, lock_timeout_seconds)
+            working_path = scope.enter_context(_working_copy(target.name, plaintext, temporary_directory))
             editing = cls(
                 target,
                 working_path,
@@ -89,14 +147,13 @@ class PlaintextEdit(Generic[Value]):
                 password=password,
                 validate=validate,
                 commit_guard=commit_guard,
+                session=session,
+                lock_timeout_seconds=lock_timeout_seconds,
             )
             try:
-                # 4. 準備した窓口を呼出側へ渡して待つ。保存はapplyを呼んだときだけ行う。
-                # 呼出側のwithが正常終了・return・例外で終わると、下のfinallyへ進む。
+                editing._check_open()
                 yield editing
             finally:
-                # 5. 再利用を禁止してパスワードの参照を外し、外側のwithによる削除へ進む。
-                # ここでの後始末は保存ではない。applyなしで終了しても、原本には触れない。
                 editing._closed = True
                 editing._password = None
 
@@ -112,6 +169,8 @@ class PlaintextEdit(Generic[Value]):
         """
         if self._closed or self._applied:
             raise RuntimeError("この外部編集は終了しています")
+        if self._session is not None:
+            self._session.check()
 
     def apply(self) -> Value:
         """ 一度読み取った平文を検証・暗号化し、元ファイルの変更がなければ確定する。
@@ -123,8 +182,7 @@ class PlaintextEdit(Generic[Value]):
         # 1. エディタで保存された内容を一度だけ読む。この同じbytesを検証と保存へ使う。
         content = self._working_path.read_bytes()
 
-        # 2. openで登録された検証を実行する。利用者一覧ならCSVの型とID重複を確認する。
-        # 失敗するとここで止まるため、元ファイルは未変更で、一時CSVも再編集に使える。
+        # 2. 形式・モデルに応じて検証する。失敗時は一時ファイルから再編集できる。
         value = self._validate(content)
 
         # 3. 検証済みの原文を暗号化する。valueをdumpし直さないため、改行や列順を保てる。
@@ -132,14 +190,17 @@ class PlaintextEdit(Generic[Value]):
 
         # 4. 原本が編集開始後に変わっていないか、ファイルロック内で照合する。
         # 共有編集の規約を通らないツールからの変更も、内容のハッシュで検出する。
-        with lock_file(self._target, timeout_seconds=10):
-            current_hash = hashlib.sha256(self._target.read_bytes()).digest()
+        with lock_file(self._target, timeout_seconds=self._lock_timeout_seconds):
+            try:
+                current_hash = hashlib.sha256(self._target.read_bytes()).digest()
+            except FileNotFoundError as error:
+                raise ExternalEditConflictError("編集中に元ファイルが削除されました。読み直してください") from error
             if current_hash != self._original_hash:
                 raise ExternalEditConflictError("編集中に元ファイルが変更されました。読み直してください")
 
             # 5. 暗号文の一時ファイルを完成させ、commit_guardで編集権を再確認して原本を置換する。
             write_file_atomically(self._target, protected, commit_guard=self._commit_guard)
 
-        # 保存は一回で完了。一時CSVの削除と編集権の解放は、呼出元のwith終了時に行う。
+        # 保存は一回で完了。一時ファイルの削除と編集権の解放は、呼出元のwith終了時に行う。
         self._applied = True
         return value

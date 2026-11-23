@@ -19,6 +19,8 @@ analysis-data/
 └── run02/
 ```
 
+`storage.json` は保存領域の識別情報として、編集やガードの清掃が終わった後も残ります。障害調査や実行例で `application_control` の場所を確認するときは、読み取り専用プロパティ `storage.control_directory` を使えます。
+
 保存領域IDと相対パスで対象を識別します。ガードはfile用32個・editor用32個の固定枠へ割り当て、数千の解析フォルダを再帰走査しません。同じ枠を使う操作だけが短時間直列化され、別データの編集は並行できます。大小文字だけが違う対象名は避けます。
 
 ## 編集権と一時ロック
@@ -71,6 +73,6 @@ LockCleanupReportはremovedとremainingを返し、remainingの各項目はpath 
 
 共有利用中は別端末が後からガードを作れるため、常時0件は保証しません。所有者の強制引継ぎは清掃とは別の操作です。
 
-`python -m examples.storage_locks` の [4] では、共有領域に作られる保存用の `.lock` のパスとJSONを表示します。同じファイルへの上書きを試し、ロック中は拒否され、解放後は同じ保存が通ることを確認します。[5] では、フォルダの編集中に残る所有者JSONを表示し、別のWorkspaceから開けるかを編集終了の前後で確認します。[実行例のコード](../examples/storage_locks.py)
+`python -m examples.storage_locks` は、空のフォルダから `Storage` の公開APIを直接実行します。[2] は同じ `.lock` の二重取得とデータ本体への直接操作、[3] は編集者の登録と保存確定時のガードを比較します。[4] は強制引継ぎ、[5] は処理中断時の解放、[6] は残存ガードの清掃、[7] は旧規約からの移行を確認します。出力先を引数で指定すると、管理ファイルやサンプルデータを終了後に見られます。[実行例のコード](../examples/storage_locks.py)
 
 強制引継ぎは `python -m examples.shared_editing` で確認できます。[実行例のコード](../examples/shared_editing.py)

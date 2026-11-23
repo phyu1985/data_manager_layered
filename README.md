@@ -42,6 +42,7 @@ py -3.12 -m venv .venv
 | requirements-pandas.txt | DataFrame変換 |
 | requirements-hdf5.txt | HDF5 |
 | requirements-encryption.txt | Object / Rowsの暗号化 |
+| requirements-gui.txt | PySide6で編集セッションを引き継ぐ実行例 |
 | requirements-dev.txt | 上記と検証ツールをまとめて導入 |
 
 レイヤを先頭とする絶対importを使います。起動はルートのmain.pyまたはpython -mです。

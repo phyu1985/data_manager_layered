@@ -7,11 +7,12 @@
 | 加工・解析・再解析・帳票 | python main.py outputs/run01 |
 | 複数対象のSession・選択・逐次加工 | python -m examples.batch_preparation outputs/batch-preparation |
 | AppContext / Session / Files | python -m examples.application_sessions outputs/session-run |
+| PySide6の画面をまたぐ編集権 | `python -m examples.pyside_analysis_session` |
 | 通常Repositoryの各形式 | python -m examples.formats |
 | メタ付き文書 | python -m examples.metadata outputs/metadata |
 | 版変換とcodec | python -m examples.versioned_codecs outputs/codecs |
 | CSVの変則入力 | csv_layouts / csv_comments / csv_l / two_table_csv / number_count_csv |
-| `.lock` の内容・保存競合・共有編集 | `python -m examples.storage_locks` |
+| Storage単体のAPI・編集競合・清掃 | `python -m examples.storage_locks` |
 | 配列・波形・HDF5 | array_waveform / hdf5_rows |
 
 ## 出力を確認する

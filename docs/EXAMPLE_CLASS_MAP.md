@@ -1,13 +1,14 @@
 # 実行例一覧
 
-プロジェクト直下で`python -m ...`を実行します。入口は35個です。出力先を指定する例には未作成のディレクトリを使ってください。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できます。
+プロジェクト直下で`python -m ...`を実行します。入口は36個です。出力先を指定する例には未作成のディレクトリを使ってください。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できます。
 
-CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5はrequirements-hdf5.txt、暗号化はrequirements-encryption.txt、Excelはrequirements-excel.txtが必要です。下表を一通り動かすなら追加依存も導入します。
+CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5はrequirements-hdf5.txt、暗号化はrequirements-encryption.txt、Excelはrequirements-excel.txt、PySide6はrequirements-gui.txtが必要です。下表を一通り動かすなら追加依存も導入します。
 
 | サンプル | 確認すること | 実行コマンド |
 |---|---|---|
 | [workflow](../examples/workflow.py) | 加工→解析→再解析→帳票 | `python -m examples.workflow outputs/class-map/workflow --excel` |
-| [storage_locks](../examples/storage_locks.py) | 保存領域・一時ガード・清掃 | `python -m examples.storage_locks outputs/class-map/storage-locks` |
+| [pyside_analysis_session](../examples/pyside_analysis_session.py) | PySide6の画面切替と編集権の維持 | `python -m examples.pyside_analysis_session` |
+| [storage_locks](../examples/storage_locks.py) | Storage単体の初期設定・競合・清掃・移行 | `python -m examples.storage_locks outputs/class-map/storage-locks` |
 | [shared_editing](../examples/shared_editing.py) | 編集権と強制引継ぎ | `python -m examples.shared_editing outputs/class-map/shared-editing` |
 | [analysis_layouts](../examples/analysis_layouts.py) | システム別の保存レイアウト | `python -m examples.analysis_layouts outputs/class-map/analysis-layouts` |
 | [analysis_bundle](../examples/analysis_bundle) | 8ファイルをFilesへ集約 | `python -m examples.analysis_bundle outputs/class-map/analysis-bundle` |

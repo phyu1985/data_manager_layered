@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import stat
 import sys
 from typing import Any
 
@@ -12,10 +13,12 @@ from pydantic import BaseModel
 from DataManager import ObjectRepository, RowsDocument, RowsRepository, VersionConverter
 from DataManager.accounts import AccountFiles
 from DataManager.encryption import FileProtection
+from DataManager.external_editing import ExternalEditConflictError
 from DataManager.storage import Storage
 from DataManager.versioning import VersionedObjectRepository, VersionedRowsRepository
 from Domain.accounts import UserModel
 from UseCase.account_editing import AccountEditor, AccountEditValidationError
+from UseCase.external_editing import ExternalEditValidationError, edit_rows, edit_text, view_rows, view_text
 
 DEMO_PASSWORD = "example-only-password"
 
@@ -85,6 +88,12 @@ def sample_versions(directory: Path):
     )
     rows.save("versioned.jsonl", [Reading(name="C", value=3)], password=DEMO_PASSWORD)
     assert rows.load_document("versioned.jsonl", password=DEMO_PASSWORD).metadata == Metadata()
+    with edit_rows(rows, "versioned.jsonl", password=DEMO_PASSWORD) as editor:
+        raw = editor.path.read_bytes().replace(b'"C"', b'"D"')
+        editor.path.write_bytes(raw)
+        assert editor.apply().rows == [Reading(name="D", value=3)]
+    with view_rows(rows, "versioned.jsonl", password=DEMO_PASSWORD) as viewer:
+        assert viewer.path.read_bytes() == raw
 
 
 def sample_external_editing(directory: Path):
@@ -120,6 +129,67 @@ def sample_external_editing(directory: Path):
     assert files.load(password=DEMO_PASSWORD)[0].user_id == "sato"
 
 
+def sample_rows_editing(directory: Path):
+    """ CSVとYAMLを共通の操作で開き、行・メタを検証する。
+    """
+    csv_rows = RowsRepository(model=Reading, base_directory=directory, encrypted=True)
+    source = directory / "readings.csv"
+    original = source.read_bytes()
+    with edit_rows(csv_rows, source.name, password=DEMO_PASSWORD) as editor:
+        with view_rows(csv_rows, source.name, password=DEMO_PASSWORD) as viewer:
+            view_path = viewer.path
+            assert not (view_path.stat().st_mode & stat.S_IWUSR)
+            assert view_path.read_bytes() != original
+
+        editor.path.write_bytes(b"name,value\nA,invalid\n")
+        try:
+            editor.apply()
+        except ExternalEditValidationError:
+            assert source.read_bytes() == original
+        else:
+            raise AssertionError("入力モデルに合わない行を保存してはいけません")
+
+        editor.path.write_bytes(b"name,value\r\nB,4\r\n")
+        assert editor.apply().rows == [Reading(name="B", value=4)]
+
+    assert not view_path.exists()
+    assert csv_rows.load(source.name, password=DEMO_PASSWORD) == [Reading(name="B", value=4)]
+
+    yaml_rows = RowsRepository(model=Reading, metadata_model=Metadata, base_directory=directory, encrypted=True)
+    with edit_rows(yaml_rows, "readings.yaml", password=DEMO_PASSWORD) as editor:
+        raw = editor.path.read_bytes() + b"# editor comment\n"
+        editor.path.write_bytes(raw)
+        assert editor.apply().metadata == Metadata()
+    with view_rows(yaml_rows, "readings.yaml", password=DEMO_PASSWORD) as viewer:
+        assert viewer.path.read_bytes() == raw
+
+
+def sample_text_editing(directory: Path):
+    """ テキスト原文の反映と参照、編集中の外部更新を確認する。
+    """
+    source = directory / "notes.txt"
+    source.write_bytes(b"original\n")
+    updated = "作業メモ\r\n"
+    with edit_text(source, encoding="utf-8-sig") as editor:
+        editor.path.write_bytes(updated.encode("utf-8-sig"))
+        assert editor.apply() == updated
+
+    with view_text(source) as viewer:
+        view_path = viewer.path
+        assert view_path.read_bytes() == updated.encode("utf-8-sig")
+
+    assert not view_path.exists()
+    with edit_text(source) as editor:
+        editor.path.write_bytes(b"pending\n")
+        source.write_bytes(b"changed elsewhere\n")
+        try:
+            editor.apply()
+        except ExternalEditConflictError:
+            assert source.read_bytes() == b"changed elsewhere\n"
+        else:
+            raise AssertionError("外部で更新された原本を上書きしてはいけません")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Object / Rowsの暗号化と外部編集の確認")
     parser.add_argument("directory", type=Path, help="未作成の出力先")
@@ -129,8 +199,10 @@ def main():
     arguments.directory.mkdir(parents=True)
     sample_repositories(arguments.directory)
     sample_versions(arguments.directory)
+    sample_text_editing(arguments.directory)
     sample_external_editing(arguments.directory)
-    print("暗号化の読書き・版変換・検証失敗からの再編集・一時ファイル削除を確認しました。")
+    sample_rows_editing(arguments.directory)
+    print("暗号化の読書き・版変換・Rowsとテキストの外部編集・読み取り専用参照を確認しました。")
 
 
 if __name__ == "__main__":
