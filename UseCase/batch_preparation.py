@@ -1,6 +1,7 @@
 """ 対象ごとのSessionを一覧で保持し、選んだ対象だけを逐次加工するサンプルUseCase。
 """
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Literal
 
@@ -10,9 +11,8 @@ from DataManager.application_settings import ApplicationSettings
 from DataManager.errors import SerializationError
 from DataManager.preparation.files import PreparationFiles
 from DataManager.preparation.session import PreparationSession
-from DataManager.storage import EditConflictError, EditRevokedError, Storage
-from Domain.processing import process_readings
-from UseCase.preparation import apply_presets, build_processing_presets
+from DataManager.storage import EditConflictError, EditRevokedError, EditSession, Storage
+from UseCase.preparation import analyze as analyze_session, process as process_session
 
 
 class BatchPreparationResult(BaseModel):
@@ -31,15 +31,20 @@ class BatchPreparationUseCase:
     """ 一つのFilesと対象ごとのSessionを保持し、選択・処理・結果表示をつなぐ。
 
     Session一覧は表示・選択用の読取スナップショット。未保存の手編集は保持しない。
-    加工時に対象だけの編集権を取り、再読した値からPresetsを作る。並列実行は対象外。
+    単独利用では対象ごと、グループ利用では渡された編集権を使う。再読してから処理する。
+    並列実行は対象外。
     """
 
-    def __init__(self, settings: ApplicationSettings):
+    def __init__(self, settings: ApplicationSettings, *, edit_session: EditSession | None = None):
         """ Filesを一度構成する。画面の選択や処理対象の切替えでは作り直さない。
         """
         self._directory = settings.datasets_directory.resolve()
         self._default_settings = settings.default_settings.model_copy(deep=True)
         self._files = PreparationFiles(self._directory)
+        # グループのUseCaseから渡された権利は借りるだけで、このクラスから解放しない。
+        self._edit_session = edit_session
+        if edit_session is not None and not self._directory.is_relative_to(edit_session.directory):
+            raise ValueError("データ領域は編集権を取得したグループの配下にしてください")
         self._sessions: dict[Path, PreparationSession] = {}
         self._selected: tuple[Path, ...] = ()
         self._selection_rule: Callable[[PreparationSession], bool] = lambda session: False
@@ -64,10 +69,12 @@ class BatchPreparationUseCase:
         return tuple(self._results.values())
 
     def load(self, directories: Sequence[Path]):
-        """ 対象を一括で読み、パスをキーにSessionを保持する。編集権はまだ取らない。
+        """ 対象を一括で読み、パスをキーにSessionを保持する。渡された編集権は読込時も確認する。
         """
         # 同じFilesへ対象パスを渡し、フォルダごとの値だけを別々のSessionへ読み込む。
         # 読込途中のエラーでは、以前の一覧を中途半端な新しい一覧に置き換えない。
+        if self._edit_session is not None:
+            self._edit_session.check()
         sessions: dict[Path, PreparationSession] = {}
         for directory in directories:
             target = self._resolve(directory)
@@ -75,6 +82,8 @@ class BatchPreparationUseCase:
                 raise ValueError(f"対象フォルダが重複しています: {target}")
             sessions[target] = self._files.load(target, default_settings=self._default_settings)
 
+        if self._edit_session is not None:
+            self._edit_session.check()
         self._sessions = sessions
         self._selected = ()
         self._results = {}
@@ -96,17 +105,48 @@ class BatchPreparationUseCase:
             raise ValueError("対象はdatasets_directory配下のフォルダにしてください")
         return target
 
+    def refresh(self, directory: Path) -> PreparationSession:
+        """ 保存済みの一対象を再読する。info再反映も編集途中のSessionからは作らない。
+        """
+        target = self._resolve(directory)
+        if self._edit_session is not None:
+            self._edit_session.check()
+        session = self._files.load(target, default_settings=self._default_settings)
+        if self._edit_session is not None:
+            self._edit_session.check()
+        self._sessions[target] = session
+        return session
+
     def process(self, directory: Path) -> BatchPreparationResult:
-        """ 選択された一対象を処理する。画面は返却結果で進捗を更新して次へ進める。
+        """ 選択された一対象を加工する。Presetsの組立てと結果反映は既存処理へ委譲する。
+        """
+        return self._run(directory, process_session)
+
+    def analyze(self, directory: Path) -> BatchPreparationResult:
+        """ 選択された加工済みデータを解析し、同じ保存手順で差分を保存する。
+        """
+        return self._run(directory, analyze_session)
+
+    def _run(self,
+        directory: Path,
+        operation: Callable[[PreparationSession], object],
+    ) -> BatchPreparationResult:
+        """ 編集権・再読・条件確認・保存の手順を、加工と解析で共用する。
         """
         target = self._resolve(directory)
         if target not in self._selected:
             raise ValueError("一覧で選択した対象だけを処理できます")
 
         try:
-            # 1. 今回処理する対象だけの編集権を取る。一覧全件の権利は保持しない。
-            storage = Storage.discover(target)
-            with storage.edit(target) as editing:
+            # 1. 単独利用では今回の対象だけ、グループ利用では取得済みの権利で保護する。
+            # 一対象用はここで取得し、グループ用は取得済みの権利をそのまま使う。
+            # nullcontextは権利を渡すだけなので、ここを抜けてもグループの編集権は解放しない。
+            scope = (
+                Storage.discover(target).edit(target) if self._edit_session is None
+                else nullcontext(self._edit_session)
+            )
+            with scope as editing:
+                editing.check()
                 # 2. 一覧表示後に他端末で変わった可能性があるため、処理前に読み直す。
                 # 表示用の古いSessionは置き換える。未保存の編集を持つ画面は別の設計が必要。
                 session = self._files.load(target, default_settings=self._default_settings)
@@ -121,10 +161,10 @@ class BatchPreparationUseCase:
                     )
                 else:
                     # 3. Sessionから独立した加工入力を作り、成功した結果だけSessionへ戻す。
-                    presets = build_processing_presets(session)
-                    processed = process_readings(presets)
                     updated = session.model_copy(deep=True)
-                    apply_presets(updated, processed)
+                    # operationはprocess_sessionまたはanalyze_session。
+                    # それぞれが用途別Presetsを作り、Domainの計算結果をSessionへ反映する。
+                    operation(updated)
 
                     # 4. 同じFilesへSessionと今回の編集権を渡し、変更したファイルだけ保存する。
                     # Files内に「現在の対象」や「現在の編集権」を書き込まない。
@@ -136,7 +176,7 @@ class BatchPreparationUseCase:
                         status="processed",
                         saved_files=saved_files,
                     )
-            # withを抜けた対象の編集権は解放済み。次の対象は独立して処理できる。
+            # 自分で取得した一対象の権利だけを解放する。借りたグループの権利は継続する。
         except (OSError, SerializationError, ValueError, EditConflictError, EditRevokedError) as error:
             # 想定する入力・I/O・編集競合を一対象の失敗として返す。プログラム上の誤りは隠さない。
             # 複数ファイルの一括巻戻しは行わない。保存途中の失敗は再読して状態を確認する。

@@ -5,6 +5,7 @@
 | 最初に確認すること | 例 |
 |---|---|
 | 加工・解析・再解析・帳票 | python main.py outputs/run01 |
+| グループの編集権・info・進捗 | python -m examples.data_group outputs/data-group |
 | 複数対象のSession・選択・逐次加工 | python -m examples.batch_preparation outputs/batch-preparation |
 | AppContext / Session / Files | python -m examples.application_sessions outputs/session-run |
 | PySide6の画面をまたぐ編集権 | `python -m examples.pyside_analysis_session` |

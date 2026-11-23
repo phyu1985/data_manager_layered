@@ -76,3 +76,5 @@ LockCleanupReportはremovedとremainingを返し、remainingの各項目はpath 
 `python -m examples.storage_locks` は、空のフォルダから `Storage` の公開APIを直接実行します。[2] は同じ `.lock` の二重取得とデータ本体への直接操作、[3] は編集者の登録と保存確定時のガードを比較します。[4] は強制引継ぎ、[5] は処理中断時の解放、[6] は残存ガードの清掃、[7] は旧規約からの移行を確認します。出力先を引数で指定すると、管理ファイルやサンプルデータを終了後に見られます。[実行例のコード](../examples/storage_locks.py)
 
 強制引継ぎは `python -m examples.shared_editing` で確認できます。[実行例のコード](../examples/shared_editing.py)
+
+グループ配下を一人でまとめて編集する場合は[グループの処理例](BATCH_PREPARATION.md#データグループとinfo進捗)を参照してください。親子フォルダの自動排他ではなく、グループの編集権を全操作へ渡す構成です。

@@ -1,6 +1,6 @@
 # 実行例一覧
 
-プロジェクト直下で`python -m ...`を実行します。入口は36個です。出力先を指定する例には未作成のディレクトリを使ってください。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できます。
+プロジェクト直下で`python -m ...`を実行します。入口は37個です。出力先を指定する例には未作成のディレクトリを使ってください。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できます。
 
 CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5はrequirements-hdf5.txt、暗号化はrequirements-encryption.txt、Excelはrequirements-excel.txt、PySide6はrequirements-gui.txtが必要です。下表を一通り動かすなら追加依存も導入します。
 
@@ -42,6 +42,7 @@ CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5�
 | [application_sessions](../examples/application_sessions.py) | ログイン・作業状態・Files・Presets | `python -m examples.application_sessions outputs/class-map/application-sessions` |
 | [encrypted_editing](../examples/encrypted_editing.py) | 暗号化・版変換・外部編集と再試行 | `python -m examples.encrypted_editing outputs/class-map/encrypted-editing` |
 | [batch_preparation](../examples/batch_preparation.py) | 一つのFiles・複数Session・選択と逐次加工 | `python -m examples.batch_preparation outputs/class-map/batch-preparation` |
+| [data_group](../examples/data_group.py) | グループの編集権・infoと進捗・再反映 | `python -m examples.data_group outputs/class-map/data-group` |
 
 formats / excel_reportsはそれぞれoutputs配下の決まった保存先を使います。csv_comments / csv_lは入力例の読込確認が中心です。storage_locks / application_sessionsは引数を省くと一時領域で動作し、終了時に削除します。
 

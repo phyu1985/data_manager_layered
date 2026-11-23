@@ -74,6 +74,7 @@ def check_file_lock(storage: Storage, target: Path):
     """
     # 同じ保存領域を別インスタンスで開き、後からアクセスする側を用意する。
     guards = storage.control_directory / "guards"
+    # 同一プロセス内の別インスタンスで競合を再現する。端末間・SMBの動作確認は別途行う。
     other = Storage.discover(target.parent)
     print("\n[2] file_guard() は、同じパスに対応する管理用 .lock を取り合う")
     print(f"    対象 → {target.relative_to(storage.root)}")
@@ -130,6 +131,8 @@ def check_edit(storage: Storage, target: Path, other_directory: Path):
     assert storage.editor(directory) is None
     with storage.edit(directory) as session:
         owner_file, = (control / "editors").glob("*.json")
+        # ここで一時停止し、所有者JSONが残り、短時間のガードは消えている状態を手元で確認する。
+        # Enterで先へ進む。待機中も編集権はこのセッションが保持する。
         print(owner_file)
         input()
         owner = other.editor(directory)
@@ -182,6 +185,7 @@ def check_takeover(storage: Storage, target: Path):
     original = target.read_text(encoding="utf-8")
     with ExitStack() as old_work:
         previous = old_work.enter_context(storage.edit(directory))
+        # forceは所有者登録を切り替える指定。保持中のOSロックを無視する指定ではない。
         with Storage.discover(directory).edit(directory, force=True) as current:
             assert current.owner.session_id != previous.owner.session_id
             assert storage.editor(directory) == current.owner
@@ -214,6 +218,7 @@ def check_interruption(storage: Storage, target: Path):
     guards = storage.control_directory / "guards"
     print("\n[5] 取得に成功した後で、作業中の例外を意図的に発生させる")
 
+    # この例はPython例外による終了を扱う。プロセス強制終了ではwithの後始末は保証されない。
     # 後始末を試すため、両方の取得に成功したことを確認してから、内側のwithで中断する。
     try:
         with storage.edit(directory) as session:
@@ -322,11 +327,16 @@ def run(root: Path):
     target = directory / "notes.txt"
     target.write_text("最初のサンプルデータ\n", encoding="utf-8")
 
+    # まず短時間のファイル排他、次に作業中の編集権を確認し、両者の役割を分けて追う。
     check_file_lock(storage, target)
     check_edit(storage, target, other_directory)
+
+    # 通常操作を確認した後に、権利の引継ぎ・例外・残存ガードの回収を順に試す。
     check_takeover(storage, target)
     check_interruption(storage, target)
     check_cleanup(storage, target)
+
+    # 旧規約の移行は別の見本領域で行い、ここまで使った保存領域と混ぜない。
     check_upgrade(root)
     print("\n確認完了")
 
@@ -337,12 +347,15 @@ def main():
     parser = argparse.ArgumentParser(description="空のフォルダからStorageの公開APIを確認")
     parser.add_argument("directory", nargs="?", type=Path, help="出力を残す場合の新規フォルダ")
     arguments = parser.parse_args()
+
+    # 出力先の指定があれば見本ファイルを残す。既存のフォルダは実行対象にしない。
     if arguments.directory is not None:
         if arguments.directory.exists():
             parser.error("既存フォルダは上書きしません。新規フォルダを指定してください")
         run(arguments.directory)
         return
 
+    # 出力先を省略した場合は一時領域で試し、途中で例外が出ても領域ごと片付ける。
     with TemporaryDirectory(prefix="dml-") as temporary:
         run(Path(temporary) / "demo")
     print("一時フォルダを削除しました。ファイルを残す場合は出力先を指定してください")

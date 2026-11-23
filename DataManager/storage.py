@@ -406,6 +406,12 @@ class EditSession:
         self._guard_path = guard_path
 
     @property
+    def directory(self) -> Path:
+        """ この編集権を取得したフォルダ。グループ単位のUseCaseが対象範囲を確認する。
+        """
+        return self._directory
+
+    @property
     def owner(self) -> EditorInfo:
         """ 表示に必要な所有者情報だけを公開する。
         """

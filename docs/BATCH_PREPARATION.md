@@ -66,3 +66,58 @@ python -m examples.batch_preparation outputs/batch-preparation
 | excluded | 初めから選択しない |
 
 処理後は同じUseCaseで再び一括読込し、保存された結果を確認します。未処理・失敗・対象外のフォルダへ加工結果を作らないことと、各対象の編集権が解放されることも確認します。
+
+
+## データグループとinfo・進捗
+
+グループ全体を一人が扱う場合は[DataGroupUseCase](../UseCase/data_group.py)を入口にします。通常のBatchPreparationUseCaseは対象ごと、グループから渡された場合は同じ編集権を全対象で使います。
+
+```text
+共有保存先/
+├── storage.json / application_control/
+├── group01/
+│   ├── management/
+│   │   ├── info.json
+│   │   └── progress.json
+│   └── data/
+│       ├── sample01/  設定・入力・加工結果
+│       └── sample02/  設定・入力・加工結果
+└── group02/
+```
+
+```python
+with DataGroupUseCase.open(group_directory, settings) as group:
+    group.load(directories)
+    group.select(lambda session: session.measurements is None)
+    for directory in group.selected:
+        result = group.process(directory)
+
+    group.select(lambda session: session.measurements is not None)
+    for directory in group.selected:
+        result = group.analyze(directory)
+```
+
+settings.datasets_directoryへグループ内のdataを指定します。openのyieldまでにグループの編集権を取得し、呼出元のwith終了時に解放します。各対象の処理は権利を借りるため、一対象が終わっても解放しません。
+
+処理順は、**進捗開始 → 加工・解析とデータ保存 → 保存済みデータの再読 → info反映 → 進捗完了**です。進捗開始を記録できなければ、データ処理を開始しません。
+
+| 結果 | 扱い |
+|---|---|
+| データ保存・info反映とも成功 | status=processed、info_updated=True |
+| データ保存後にinfo反映失敗 | status=processed、info_updated=False。進捗へinfo_pendingを記録 |
+| 加工・解析失敗 | status=failed、reasonに理由。既存infoは変更しない |
+| 完了時の進捗保存失敗 | management_errorで通知。既に保存したデータ・infoは巻き戻さない |
+
+画面の更新ボタンからgroup.refresh_info(directory)を呼ぶと、再加工せず保存済みデータを反映できます。info_pendingだった進捗だけを完了へ戻し、加工失敗を成功へ書き換えません。進捗ファイル自体が壊れている・保存できない場合は、その原因を直して確認が必要です。
+
+[ManagementFiles](../DataManager/management_files.py)は一対象の集約値だけを置き換え、他対象と管理者メモを保持します。infoの対象別集約値は再生成でき、管理者メモは保持します。進捗は対象ごとの最新試行です。キーはdataからの相対パスで、移動後も同一対象として扱う実運用では安定したIDへ置き換えます。既存ExternalUpdaterはWorkspace専用なので、この例ではManagementFilesを直接接続しています。DB反映も同じ保存後の位置へ追加できます。
+
+**全クライアントが同じグループのopenを入口にする前提です。** Storage.edit自体には親子フォルダの自動的な競合判定を追加していません。旧来の一対象用Editorでグループ配下へ直接入る運用は混在させません。保存時のcommit_guardはグループの権利を確認し、現実装では書込先の子フォルダの権利も短時間取得します。
+
+実行例：[examples/data_group.py](../examples/data_group.py)。同一グループの二重編集拒否、別グループの同時利用、infoの反映失敗と再更新、解析後の反映を確認します。
+
+```powershell
+python -m examples.data_group outputs/data-group
+```
+
+ファイル保存は一ファイル単位です。グループの編集権は複数ファイルのトランザクションではなく、強制終了後に進捗がrunningのまま残ることもあります。実SMB・Linux接続と実GUIは別途確認が必要です。
