@@ -6,15 +6,11 @@ from tempfile import TemporaryDirectory
 
 from pydantic import SecretStr
 
-from DataManager.accounts import AccountFiles, AccountRecord
+from DataManager.accounts import AccountFiles
 from DataManager.application_settings import ApplicationSettings
 from DataManager.preparation.files import PreparationFiles
-from DataManager.repositories import ObjectRepository, RowsRepository
-from DataManager.storage import Storage
-from Domain.models import Settings
-from Domain.raw import RawReading
-from UseCase.application_context import load_context
-from UseCase.login import LoginAuthenticationError, LoginConflictError, LoginUseCase, hash_password
+from UseCase.login import LoginAuthenticationError, LoginConflictError, LoginUseCase
+from UseCase.sample_session import prepare_sample_session
 from View.session_flow import run
 
 
@@ -60,43 +56,12 @@ def check_login(settings: ApplicationSettings, password: SecretStr):
 def sample(directory: Path):
     """ 模擬入力を用意し、画面遷移を実行して保存結果と残る状態を確認する。
     """
-    # 既存データへ触れない新規フォルダを作り、共通の編集権・ロック管理場所を登録する。
-    # 以降のFilesとEditorは、この保存領域の管理場所を使って読み書きする。
-    directory.mkdir(parents=True, exist_ok=False)
-    Storage.select(directory)
-
-    # ログイン画面で参照する架空の利用者一覧を、accounts/user.csvへ保存する。
-    accounts = directory / "accounts"
-    password = SecretStr("example-only-password")
-    users = [
-        AccountRecord(user_id="yamada", name="山田 太郎", role="operator", password_hash=hash_password(password)),
-        AccountRecord(user_id="sato", name="佐藤 花子", role="reviewer", password_hash=hash_password(password)),
-    ]
+    # CLIと同じ架空入力を準備し、保存したCSVのハッシュも確認する。
+    context, dataset, password = prepare_sample_session(directory)
+    users = AccountFiles(context.settings.accounts_directory).load()
     assert users[0].password_hash != users[1].password_hash
-    AccountFiles(accounts).save(users)
-    assert password.get_secret_value() not in (accounts / "user.csv").read_text(encoding="utf-8-sig")
-
-    # 加工前の必須入力を、datasets/sample01/readings.csvへ保存する。
-    # 設定と加工結果はまだ作らず、Filesが不在を補完・保持する流れも確認する。
-    dataset = directory / "datasets" / "sample01"
-    RowsRepository(model=RawReading, base_directory=dataset).save(
-        "readings.csv",
-        [RawReading(value=value) for value in (100, 112, 119, 130)],
-    )
-
-    # 起動時の共通パスと初期設定を、架空のapplication.jsonとして用意する。
-    settings = ApplicationSettings(
-        accounts_directory=Path("accounts"),
-        datasets_directory=Path("datasets"),
-        default_settings=Settings(threshold=10),
-    )
-    ObjectRepository(model=ApplicationSettings, base_directory=directory).save(
-        "application.json",
-        settings,
-    )
-
-    # アプリ起動を模擬し、設定を再読してAppContextを生成する。
-    context = load_context(directory / "application.json")
+    source = context.settings.accounts_directory / "user.csv"
+    assert password.get_secret_value() not in source.read_text(encoding="utf-8-sig")
 
     # ログイン→前準備→加工→解析の模擬画面を実行する。
     # 各UseCaseがSessionを編集し、明示的な保存操作でFilesへ渡す流れはView側で追える。

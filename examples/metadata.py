@@ -6,6 +6,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from DataManager import CsvKeyValueHeaderOptions, CsvSerializer, JsonlSerializer, RowsDocument, RowsRepository
+from examples._output import example_output
 
 
 class FileMetadata(BaseModel):
@@ -70,8 +71,9 @@ def main():
     """ 既存データを上書きしない保存先を受け取り、比較例を実行する。
     """
     parser = argparse.ArgumentParser(description="CSV・JSONL共通のメタ情報API")
-    parser.add_argument("output_directory", type=Path, nargs="?", default=Path("outputs/metadata"))
-    run(parser.parse_args().output_directory)
+    parser.add_argument("output_directory", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output_directory) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

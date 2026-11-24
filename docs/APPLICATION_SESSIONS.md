@@ -13,8 +13,11 @@ python -m examples.application_sessions outputs/session-run
 
 ```powershell
 python -m View.password_hash
+python -m View.session_flow
 python -m View.session_flow application.json datasets/sample01 yamada
 ```
+
+`View.session_flow` を引数なしで起動すると、架空の利用者と測定値でログインから解析まで実行し、一時出力を片付けます。
 
 管理者は最初のコマンドで、新規または再設定するパスワードを非表示で2回入力します。表示された1行を `accounts/user.csv` の `password_hash` 列に貼り付けます。Argon2idの文字列にソルトも含まれます。列は `user_id,name,role,password_hash` です。既存の一覧では列の追加と対象者のハッシュ設定が済むまで、その利用者のログインを拒否します。
 
@@ -28,12 +31,12 @@ python -m View.session_flow application.json datasets/sample01 yamada
 
 ```powershell
 python -m pip install -r requirements-gui.txt
-python -m examples.pyside_analysis_session
+python -m View.analysis_session
 ```
 
 画面で「解析を開始」してから「別の作業窓口から編集を試す」を押すと、同じフォルダの編集権は取得できません。「解析して結果確認へ」で画面を切り替え、必要なら「解析画面へ戻る」から戻れます。その間も別の窓口からの編集は拒否されます。「確認順を保存して完了」または「作業を取り消す」の後にもう一度試すと、編集を開始できます。
 
-ウィンドウが `ExitStack` を持ち、開始時に `AnalysisWorkspace.edit()` を開きます。二つの `QWidget` は、それぞれ一度だけ作ったユースケースと同じ `AppContext` を使います。画面切替は `QStackedWidget` の表示を変え、完了・取消・ウィンドウ終了で編集を閉じます。保存結果を残す場合は `python -m examples.pyside_analysis_session outputs/gui-session` のように新規フォルダを指定します。[実行例のコード](../examples/pyside_analysis_session.py)
+ウィンドウが `ExitStack` を持ち、開始時に `AnalysisWorkspace.edit()` を開きます。二つの `QWidget` は、それぞれ一度だけ作ったユースケースと同じ `AppContext` を使います。画面切替は `QStackedWidget` の表示を変え、完了・取消・ウィンドウ終了で編集を閉じます。保存結果を残す場合は `python -m View.analysis_session outputs/gui-session` のように新規フォルダを指定します。[実行例のコード](../View/analysis_session.py)
 
 ## 保持するものと寿命
 

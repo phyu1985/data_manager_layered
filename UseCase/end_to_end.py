@@ -54,13 +54,16 @@ def run(
     on_progress: Callable[[str], None] | None = None,
     on_cleanup: Callable[[str, LockCleanupReport], None] | None = None,
 ) -> DemoResult:
-    """ 新しい保存先で全工程を実行し、帳票は指定形式の一つだけを出力する。
+    """ 生データを加工し、同じ保存データを二つのしきい値で解析する。
+
+    設定・測定・指定形式の帳票を新規の出力先へ保存し、入出力のあとに二回分の集計と保存先を返す。
     """
     # 表示方法をView側で選べるよう、進捗だけを通知する。
     def notify(message: str):
         if on_progress is not None:
             on_progress(message)
 
+    # 入力と保存先の組合せを先に検証し、設定が不正な状態で出力先を作らない。
     if output_directory.exists():
         raise FileExistsError(f"まだ存在しない出力先を指定してください: {output_directory}")
     if dataset in {"", ".", ".."} or Path(dataset).name != dataset:
@@ -85,7 +88,10 @@ def run(
         threshold=first_threshold,
     )
     processed = process_readings(processing)
-    notify(f"加工: 先頭値={processing.raw_values[0]:g}を基準に、倍率={gain:g}で補正")
+    notify(
+        f"加工: 補正値=(入力値-{processing.raw_values[0]:g})×{gain:g} / "
+        f"測定={len(processed.measurements)}件 / 初回しきい値={processed.threshold:g}",
+    )
 
     # 2. 加工済みの設定と測定を一式で新規保存する。
     if storage_root is not None:
@@ -96,35 +102,43 @@ def run(
         data_directory = output_directory / "datasets"
         analysis = AnalysisWorkspace(data_directory / dataset)
         analysis.save_initial(processed)
-        notify(f"加工済み保存: {analysis.directory}")
+        notify(f"加工済み保存: 設定と測定を新規保存 → {analysis.directory}")
 
         # 3. 保存フォルダを列挙して選ぶ。選択後はメモリ上のprocessedを流用せず再読する。
         candidates = list_analyses(data_directory)
         notify("解析候補: " + ", ".join(path.name for path in candidates))
         selected = select_analysis(candidates, dataset)
         analysis = AnalysisWorkspace(selected)
+        notify(f"解析対象: {selected.name} の保存済みデータを開き直します")
 
         # 4. 計算結果を明示的に反映し、変更した測定JSONLだけを保存する。
         with analysis.edit() as presets:
             first_result = analyze_readings(presets)
             apply_analysis_result(presets, first_result)
             analysis.save_measurements(presets, overwrite=True)
-        notify("初回解析を保存しました")
+        notify("初回解析を保存しました。確認順を測定JSONLへ反映しました")
 
-        # 5. 一度閉じて、保存済みデータから再解析する。今回は条件も変えたので両方を更新する。
+        # 5. 編集権を取り直し、保存した測定値に新しいしきい値を適用する。加工や倍率補正はここでは繰り返さない。
+        notify(f"再解析: 保存済みの測定値を再読し、しきい値を {second_threshold:g} に変更します")
         with analysis.edit() as presets:
             presets.threshold = second_threshold
             second_result = analyze_readings(presets)
             apply_analysis_result(presets, second_result)
             analysis.save_settings(presets, overwrite=True)
             analysis.save_measurements(presets, overwrite=True)
-        notify("再解析を保存しました")
+        notify("再解析を保存しました。設定と測定JSONLを更新しました")
 
         # 6. 再読した最新状態から明細を作る。Excel等の出力処理へ解析ロジックを持ち込まない。
         rows = build_report_rows([analysis.load()])
         report_path = output_directory / f"report.{report_format}"
         reports = ReportRepository(output_directory)
         reports.save(report_path.resolve(), rows)
-        notify(f"帳票: {report_path.resolve()}")
+        notify(f"帳票: {report_path.resolve()}（再解析後の保存値から {len(rows)} 件の明細を出力）")
 
-        return DemoResult(analysis.directory, report_path.resolve(), first_result.summary, second_result.summary)
+        # 呼出側には画面表示に使う集計と、保存結果を開くためのパスを渡す。
+        return DemoResult(
+            analysis_directory=analysis.directory,
+            report_path=report_path.resolve(),
+            first=first_result.summary,
+            second=second_result.summary,
+        )

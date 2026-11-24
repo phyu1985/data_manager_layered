@@ -13,6 +13,7 @@ from DataManager import (
     VersionedRowsRepository, CsvHeaderOptions, CsvHeaderField,
 )
 from DataManager.serializers.sample_capture import CaptureCsvFileSerializer, CaptureSectionSerializer, PositionalCaptureSerializer
+from examples._output import example_output
 
 SAMPLES = Path(__file__).resolve().parents[1] / "sample_data" / "extended"
 
@@ -216,10 +217,11 @@ def run(output: Path, *, include_pandas: bool = False):
 
 def main():
     parser = argparse.ArgumentParser(description="合意した拡張形式の架空サンプル")
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
     parser.add_argument("--pandas", action="store_true")
     arguments = parser.parse_args()
-    run(arguments.output, include_pandas=arguments.pandas)
+    with example_output(arguments.output) as directory:
+        run(directory, include_pandas=arguments.pandas)
 
 
 if __name__ == "__main__":

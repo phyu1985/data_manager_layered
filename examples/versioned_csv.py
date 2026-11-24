@@ -10,6 +10,7 @@ from DataManager import (
     RowsFunctionCodec, CsvHeaderField, CsvHeaderOptions, CsvOptions, CsvSerializer, JsonlSerializer,
     RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
 )
+from examples._output import example_output
 
 SAMPLES = Path(__file__).resolve().parent / "csv_data"
 
@@ -152,8 +153,9 @@ def run(directory: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="宣言型CSVとVersionedRowsRepositoryの例")
-    parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

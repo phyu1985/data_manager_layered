@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from DataManager import ObjectRepository, YamlDumpOptions, YamlSerializer
 from DataManager.settings_versions import create_settings_repository
+from examples._output import example_output
 
 
 class SavedSettings(BaseModel):
@@ -85,15 +86,19 @@ def sample_versioned_object_repository(directory: Path):
     print("  operator_note:", legacy["operator_note"])
 
 
+def run(directory: Path):
+    directory.mkdir(parents=True, exist_ok=False)
+    sample_object_repository(directory / "plain")
+    sample_versioned_object_repository(directory / "versioned")
+
+
 def main():
     """ 未作成の出力先で通常保存と版付き保存を実行する。
     """
     parser = argparse.ArgumentParser(description="ObjectRepositoryの維持項目の保存例")
-    parser.add_argument("output_directory", type=Path, nargs="?", default=Path("outputs/retained-values"))
-    directory = parser.parse_args().output_directory
-    directory.mkdir(parents=True, exist_ok=False)
-    sample_object_repository(directory / "plain")
-    sample_versioned_object_repository(directory / "versioned")
+    parser.add_argument("output_directory", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output_directory) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

@@ -3,48 +3,10 @@
 import argparse
 from pathlib import Path
 
-from DataManager.application_settings import ApplicationSettings
-from DataManager.management_files import GroupInfo
-from DataManager.repositories import ObjectRepository, RowsRepository
-from DataManager.settings_versions import SettingsDocument, create_settings_repository
 from DataManager.storage import EditConflictError, Storage
-from Domain.models import Settings
-from Domain.raw import RawReading
 from UseCase.data_group import DataGroupUseCase
-
-
-def create_sample(directory: Path) -> tuple[Path, ApplicationSettings]:
-    """ 一保存領域内にグループと、管理・データの兄弟ディレクトリを作る。
-    """
-    # 実データへ触れない新規領域を作り、全グループが参照するStorageを設定する。
-    directory.mkdir(parents=True, exist_ok=False)
-    Storage.select(directory)
-    group = directory / "group01"
-    data = group / "data"
-    rows = RowsRepository(model=RawReading, base_directory=data)
-    settings_repository = create_settings_repository(data)
-
-    # 二対象の設定と生データを作る。加工結果はまだ保存せず、後のUseCaseで生成する。
-    for name, gain in (("sample01", 1.0), ("sample02", 2.0)):
-        rows.save(
-            Path(name) / "readings.csv",
-            [RawReading(value=value) for value in (100, 130, 112)],
-        )
-        settings_repository.save(
-            Path(name) / "settings.yaml",
-            SettingsDocument(settings=Settings(threshold=15, gain=gain), retained_values={}),
-        )
-
-    # 自動集約する値とは別に管理者メモを用意し、更新後も消えないことを確認する。
-    ObjectRepository(model=GroupInfo, base_directory=group / "management").save(
-        "info.json",
-        GroupInfo(operator_note="管理者メモは自動反映で消さない"),
-    )
-    return group, ApplicationSettings(
-        accounts_directory=directory / "accounts",
-        datasets_directory=data,
-        default_settings=Settings(threshold=15),
-    )
+from UseCase.sample_preparation import block_sample_info, prepare_group_sample as create_sample
+from examples._output import example_output
 
 
 def sample(directory: Path):
@@ -78,12 +40,8 @@ def sample(directory: Path):
         assert first.status == "processed" and first.info_updated
         print("sample01の加工:", first.saved_files, "info反映:", first.info_updated)
 
-        # infoだけを書けない状況を意図的に作る。元のinfoは退避し、確認後に必ず戻す。
-        info_path = group_directory / "management" / "info.json"
-        backup = info_path.with_name("info.saved.json")
-        info_path.rename(backup)
-        info_path.mkdir()
-        try:
+        # infoの書込失敗だけを再現し、データ保存が済んだことを確認する。
+        with block_sample_info(group_directory):
             # データ保存が成功してもinfo更新は失敗し得る。進捗で両者を区別することを確認する。
             second = group.process(targets[1])
             assert second.status == "processed" and not second.info_updated
@@ -91,10 +49,6 @@ def sample(directory: Path):
             assert (targets[1] / "measurements.jsonl").is_file()
             assert group.load_progress().datasets["sample02"].status == "info_pending"
             print("sample02はデータ保存成功・info反映失敗:", second.saved_files)
-        finally:
-            # 失敗の再現用に作った空ディレクトリを除き、退避したinfoを元の場所へ戻す。
-            info_path.rmdir()
-            backup.rename(info_path)
 
         # 更新ボタンを模擬する。保存済みデータを再読してinfoだけを反映し、再加工しない。
         saved_data = (targets[1] / "measurements.jsonl").read_bytes()
@@ -131,11 +85,12 @@ def sample(directory: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="グループの編集権とinfo・進捗の反映")
-    parser.add_argument("directory", type=Path, help="未作成の出力先")
+    parser.add_argument("directory", type=Path, nargs="?", help="結果を残す新規出力先")
     arguments = parser.parse_args()
-    if arguments.directory.exists():
-        parser.error("未作成の出力先を指定してください")
-    sample(arguments.directory.resolve())
+    with example_output(arguments.directory) as directory:
+        if directory.exists():
+            parser.error("未作成の出力先を指定してください")
+        sample(directory.resolve())
 
 
 if __name__ == "__main__":

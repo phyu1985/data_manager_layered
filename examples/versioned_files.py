@@ -9,6 +9,7 @@ from DataManager.settings_versions import SettingsDocument, create_settings_repo
 from Domain.models import Settings
 from examples.extended_formats import Attribute, BlockModel
 from examples.versioned_rows import rows_example
+from examples._output import example_output
 
 
 def yaml_example(directory: Path):
@@ -116,8 +117,9 @@ def run(directory: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="版変換・YAMLテンプレート・属性ブロックの例")
-    parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from DataManager import FileService, ObjectRepository, RowsFileService, RowsRepository
+from examples._output import example_output
 
 
 class ApplicationSettings(BaseModel):
@@ -102,8 +103,9 @@ def main():
     """ 同じ例を別の保存先でも実行できる入口。
     """
     parser = argparse.ArgumentParser(description="類推できる汎用ファイル窓口")
-    parser.add_argument("output_directory", nargs="?", type=Path, default=Path("outputs/services"))
-    run(parser.parse_args().output_directory)
+    parser.add_argument("output_directory", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output_directory) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

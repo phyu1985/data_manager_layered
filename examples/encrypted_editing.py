@@ -19,6 +19,7 @@ from DataManager.versioning import VersionedObjectRepository, VersionedRowsRepos
 from Domain.accounts import UserModel
 from UseCase.account_editing import AccountEditor, AccountEditValidationError
 from UseCase.external_editing import ExternalEditValidationError, edit_rows, edit_text, view_rows, view_text
+from examples._output import example_output
 
 DEMO_PASSWORD = "example-only-password"
 
@@ -213,17 +214,18 @@ def sample_text_editing(directory: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="Object / Rowsの暗号化と外部編集の確認")
-    parser.add_argument("directory", type=Path, help="未作成の出力先")
+    parser.add_argument("directory", type=Path, nargs="?", help="結果を残す新規出力先")
     arguments = parser.parse_args()
-    if arguments.directory.exists():
-        parser.error("未作成の出力先を指定してください")
-    arguments.directory.mkdir(parents=True)
-    sample_repositories(arguments.directory)
-    sample_versions(arguments.directory)
-    sample_text_editing(arguments.directory)
-    sample_external_editing(arguments.directory)
-    sample_rows_editing(arguments.directory)
-    print("暗号化の読書き・版変換・Rowsとテキストの外部編集・読み取り専用参照を確認しました。")
+    with example_output(arguments.directory) as directory:
+        if directory.exists():
+            parser.error("未作成の出力先を指定してください")
+        directory.mkdir(parents=True)
+        sample_repositories(directory)
+        sample_versions(directory)
+        sample_text_editing(directory)
+        sample_external_editing(directory)
+        sample_rows_editing(directory)
+        print("暗号化の読書き・版変換・Rowsとテキストの外部編集・読み取り専用参照を確認しました。")
 
 
 if __name__ == "__main__":

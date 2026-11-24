@@ -51,7 +51,7 @@ class Storage:
     """ 全クライアントが同じ保存領域から管理場所を決定する入口。
 
     初期化はselectまたはinitializeで行う。findとdiscoverは既存の管理場所を探す。
-    guard数・管理パスはプロトコルの固定値で、アプリ版ごとに変更しない。
+    ガード数はプロトコルで固定し、管理パスは共有の識別ファイルから決める。
     """
 
     _PROTOCOL = 2
@@ -61,19 +61,19 @@ class Storage:
     def __init__(self, root: Path):
         # 既存領域を開く。識別ファイルと管理フォルダがそろっていることを確認する。
         self._root = root.resolve()
-        protocol, self._storage_id = self._read_descriptor(self._root)
+        protocol, self._storage_id, control_directory = self._read_descriptor(self._root)
         if protocol != self._PROTOCOL:
             raise ConfigurationError(
                 "旧方式の保存領域です。全クライアントを停止し、python -m View.storage 保存先 --upgrade を実行してください",
             )
 
         # 保存領域の識別を確認できた場合だけ、全端末共通の管理場所を使う。
-        self._control = self._root / self._CONTROL_NAME
+        self._control = self._resolve_control(self._root, control_directory)
         if not (self._control / "guards").is_dir() or not (self._control / "editors").is_dir():
-            raise ConfigurationError("管理フォルダがありません。保守担当者が保存領域を確認してください")
+            raise ConfigurationError(f"管理フォルダがそろっていません: {self._control}")
 
-    @staticmethod
-    def _read_descriptor(root: Path) -> tuple[int, str]:
+    @classmethod
+    def _read_descriptor(cls, root: Path) -> tuple[int, str, str]:
         """ 版を確認する前に、識別情報の構造と保存領域IDを検証する。
         """
         try:
@@ -81,15 +81,37 @@ class Storage:
             if not isinstance(raw, dict):
                 raise ValueError("保存領域の識別情報は辞書が必要です")
             descriptor = cast(dict[str, Any], raw)
+            # 従来の識別ファイルは直下のapplication_controlを使う。
+            control_directory: object = descriptor.get("control_directory", cls._CONTROL_NAME)
             if (
-                set(descriptor) != {"protocol", "storage_id"}
+                set(descriptor) - {"protocol", "storage_id", "control_directory"}
                 or type(descriptor["protocol"]) is not int or descriptor["protocol"] not in {1, 2}
                 or not isinstance(descriptor["storage_id"], str) or not descriptor["storage_id"]
+                or not isinstance(control_directory, str)
             ):
                 raise ValueError("未対応の管理規約です")
-            return descriptor["protocol"], descriptor["storage_id"]
+            return descriptor["protocol"], descriptor["storage_id"], control_directory
         except (OSError, ValueError, KeyError) as error:
             raise ConfigurationError(f"保存領域を開けません: {root}") from error
+
+    @staticmethod
+    def _resolve_control(root: Path, directory: str | Path) -> Path:
+        """ 共有ルートを基準に、管理フォルダの相対パスを検証する。
+        """
+        relative = Path(directory)
+        if (
+            relative.anchor
+            or not relative.parts
+            or ".." in relative.parts
+            or any(part.casefold() == "storage.json" for part in relative.parts)
+        ):
+            raise ConfigurationError(f"control_directoryには保存ルート配下の相対パスを指定してください: {directory}")
+
+        # 管理場所のリンク差し替えで別の端末と違う場所を使わないようにする。
+        control = root / relative
+        if control.resolve() != control:
+            raise ConfigurationError(f"管理フォルダはリンク経由で指定できません: {control}")
+        return control
 
     @classmethod
     def select(cls, root: Path) -> Storage:
@@ -105,11 +127,11 @@ class Storage:
         root = root.resolve()
 
         # 既存の領域識別を確認してから管理規約を切り替え、別の領域として作り直さない。
-        protocol, storage_id = cls._read_descriptor(root)
+        protocol, storage_id, control_directory = cls._read_descriptor(root)
         if protocol == cls._PROTOCOL:
             return cls(root)
 
-        control = root / cls._CONTROL_NAME
+        control = cls._resolve_control(root, control_directory)
         if not (control / "guards").is_dir() or not (control / "editors").is_dir():
             raise ConfigurationError("管理フォルダがありません。保存領域を確認してください")
         if any((control / "editors").iterdir()):
@@ -134,6 +156,7 @@ class Storage:
                     {
                         "protocol": cls._PROTOCOL,
                         "storage_id": storage_id,
+                        **({"control_directory": control_directory} if control_directory != cls._CONTROL_NAME else {}),
                     },
                 ).encode(
                     "utf-8",
@@ -155,19 +178,23 @@ class Storage:
         return self._control
 
     @classmethod
-    def initialize(cls, root: Path) -> Storage:
+    def initialize(cls, root: Path, *, control_directory: str | Path | None = None) -> Storage:
         """ 指定したルートに保存領域を初期設定する。設定済みなら既存の領域を開く。
         """
         root = root.resolve()
-        root.mkdir(parents=True, exist_ok=True)
+        control = cls._resolve_control(root, cls._CONTROL_NAME if control_directory is None else control_directory)
         descriptor = root / "storage.json"
 
         # 再設定しても領域IDを維持する。途中まで作られた管理場所は運用者が確認する。
         if descriptor.exists():
-            return cls(root)
+            storage = cls(root)
+            if control_directory is not None and control != storage.control_directory:
+                raise ConfigurationError(
+                    f"設定済みの管理フォルダは変更できません: 設定済み={storage.control_directory} / 指定={control}",
+                )
+            return storage
         if cls.find(root.parent) is not None:
             raise ConfigurationError("保存領域の入れ子初期化はできません。既存の保存領域を使ってください")
-        control = root / cls._CONTROL_NAME
         if control.exists():
             raise ConfigurationError("識別情報なしで管理フォルダが存在します。自動復旧はしません")
 
@@ -175,8 +202,11 @@ class Storage:
         (control / "guards").mkdir(parents=True)
         (control / "editors").mkdir()
         # 実運用では全クライアント停止中に実行する。xモードで既存の定義を置換しない。
+        configuration = {"protocol": cls._PROTOCOL, "storage_id": uuid4().hex}
+        if control != root / cls._CONTROL_NAME:
+            configuration["control_directory"] = control.relative_to(root).as_posix()
         with descriptor.open("x", encoding="utf-8") as stream:
-            json.dump({"protocol": cls._PROTOCOL, "storage_id": uuid4().hex}, stream)
+            json.dump(configuration, stream)
             stream.flush()
             os.fsync(stream.fileno())
         return cls(root)
@@ -208,7 +238,7 @@ class Storage:
         if not resolved.is_relative_to(self._root):
             raise ConfigurationError("保存領域外は指定できません")
         relative = resolved.relative_to(self._root)
-        if relative.parts and relative.parts[0] in {self._CONTROL_NAME, "storage.json"}:
+        if resolved.is_relative_to(self._control) or resolved == self._root / "storage.json":
             raise ConfigurationError("管理領域は解析対象として指定できません")
         # Windows/Linuxのマウント名をキーに含めない。大文字小文字の差は保守的に同一視する。
         return relative.as_posix().casefold()
@@ -217,7 +247,7 @@ class Storage:
         """ 稼働中にマーカーが消失・差替えされても、古い保存領域情報で継続しない。
         """
         current = Storage(self._root)
-        if current._storage_id != self._storage_id:
+        if current._storage_id != self._storage_id or current._control != self._control:
             raise ConfigurationError("保存領域の識別情報が変更されました。アプリを終了して確認してください")
 
     def cleanup_guards(self) -> LockCleanupReport:
@@ -289,6 +319,7 @@ class Storage:
         """
         # pathはガードを選ぶキー。OSが排他するのはguards内の.lockで、データ本体への直接I/Oには及ばない。
         # Repositoryなど、同じガードを取得してから処理する呼出元同士がここで競合する。
+        self._check_configuration()
         with self._guard(path, "file", timeout, purpose=purpose) as info:
             yield info
 
@@ -354,7 +385,10 @@ class Storage:
             self._check_configuration()
             previous = self._read_owner(directory)
             if previous is not None and not force:
-                raise EditConflictError(f"編集中です: {previous.user}@{previous.host} / {previous.started_at}")
+                raise EditConflictError(
+                    f"編集中です。対象={directory} / 所有者={previous.user}@{previous.host} / "
+                    f"PID={previous.process_id} / 開始={previous.started_at} / 所有者JSON={self._owner_path(directory)}",
+                )
             # force時も既存プロセスは終了させない。所有者を入れ替え、旧セッションの保存を失効させる。
             write_file_atomically(self._owner_path(directory), json.dumps(owner.__dict__).encode("utf-8"))
 
@@ -384,7 +418,9 @@ class Storage:
         # 開始時の情報ではなく今の所有者を確認し、強制引継ぎで失効した保存を拒否する。
         current = self._read_owner(directory)
         if current is None or current.session_id != session_id:
-            raise EditRevokedError("編集権が失効しました。共有データへ保存せず、読み直してください")
+            raise EditRevokedError(
+                f"編集権が失効しました。共有データを読み直してください。対象={directory} / 所有者JSON={self._owner_path(directory)}",
+            )
 
 
 class EditSession:

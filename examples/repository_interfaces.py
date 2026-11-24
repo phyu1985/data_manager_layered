@@ -13,6 +13,7 @@ from DataManager import (
     YamlRowsDumpOptions, YamlRowsSerializer, YamlSerializer,
 )
 from DataManager.model_conversion import ModelBinding
+from examples._output import example_output
 
 
 class Reading(BaseModel):
@@ -184,10 +185,7 @@ def sample_validation_errors():
             raise AssertionError("モデル検証の失敗を検出できませんでした")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Repository・Serviceの共通I/F")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     sample_rows(directory)
     sample_custom_codec(directory)
@@ -195,6 +193,13 @@ def main():
     sample_format_options(directory)
     sample_validation_errors()
     print("Repository interfaces:", directory.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Repository・Serviceの共通I/F")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

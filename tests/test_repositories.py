@@ -387,8 +387,12 @@ with temporary_lock(target.with_name(target.name + '.lock'), timeout_seconds=0,
         assert expected["process_id"] == int(owner.stdout.readline())
         assert expected["resources"] == [str(path.resolve())]
         assert expected["purpose"] == "save"
-        with pytest.raises(portalocker.exceptions.LockException):
+        with pytest.raises(portalocker.exceptions.AlreadyLocked) as rejected:
             repository.save("locked.json", User(id="u"))
+        message = str(rejected.value)
+        assert f"ロック先={lock_path}" in message
+        assert f"操作=save / 対象={path}" in message
+        assert f"PID {expected['process_id']}" in message
         protected = cleanup_lock_files([lock_path])
         assert not protected.removed
         assert len(protected.remaining) == 1 and protected.remaining[0].kind == "busy"
@@ -403,7 +407,7 @@ with temporary_lock(target.with_name(target.name + '.lock'), timeout_seconds=0,
     cleaned = cleanup_lock_files([lock_path, lock_path, tmp_path / "missing.lock"])
     assert cleaned.removed == (lock_path,)
     assert not cleaned.remaining
-    assert not list(tmp_path.rglob("*.lock"))
+    assert not list(tmp_path.rglob("*.lock*"))
 
 def test_atomic_replace_failure_preserves_original_and_cleans_temp(tmp_path, monkeypatch):
     repository = ObjectRepository(model=User, base_directory=tmp_path)

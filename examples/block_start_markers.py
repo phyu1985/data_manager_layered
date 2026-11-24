@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 from pydantic import BaseModel
 from DataManager import BlockRow, BlockRowsOptions, BlockRowsSerializer, RowsRepository, SerializationError
+from examples._output import example_output
 
 
 class Record(BaseModel):
@@ -40,13 +41,17 @@ def sample_start_markers(directory: Path):
         raise AssertionError("開始側の形式でも列不足を受け付けてはいけません")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="開始側マーカーのBlockRows")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     sample_start_markers(directory)
     print("BlockRows start markers:", directory.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="開始側マーカーのBlockRows")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

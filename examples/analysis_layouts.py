@@ -5,12 +5,10 @@ from pathlib import Path
 from DataManager.analysis_files import create_analysis_folder, open_analysis_folder
 from DataManager.analysis_layout import AnalysisLayout
 from Domain.models import AnalysisPresets, Measurement
+from examples._output import example_output
 
 
-def main():
-    parser = argparse.ArgumentParser(description="AnalysisFilesの保存構成切替")
-    parser.add_argument("output", type=Path)
-    root = parser.parse_args().output
+def run(root: Path):
     root.mkdir(parents=True, exist_ok=False)
 
     # 旧配置のファイル名と保存版を宣言し、現在の配置とは別の保存先に入力例を作る。
@@ -43,6 +41,13 @@ def main():
     else:
         raise AssertionError("既存フォルダを新規保存先として選んではいけません")
     print("Layout migration:", root.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="AnalysisFilesの保存構成切替")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as root:
+        run(root)
 
 
 if __name__ == "__main__":

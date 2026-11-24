@@ -6,6 +6,7 @@ from pathlib import Path
 from DataManager import EditConflictError, EditRevokedError, Storage
 from Domain.models import AnalysisPresets, Measurement
 from UseCase.analysis import AnalysisWorkspace
+from examples._output import example_output
 
 
 def run(root: Path):
@@ -55,8 +56,9 @@ def run(root: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="共有編集権の取得・強制引継ぎ")
-    parser.add_argument("root", type=Path)
-    run(parser.parse_args().root)
+    parser.add_argument("root", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().root) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

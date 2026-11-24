@@ -9,6 +9,7 @@ from DataManager import (
     BlockRow, BlockRowsOptions, BlockRowsSerializer, FileService, JsonlSerializer,
     KvOptions, KvSerializer, ObjectRepository, RowsRepository,
 )
+from examples._output import example_output
 
 
 class Measurement(BaseModel):
@@ -153,8 +154,9 @@ def run(directory: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="各形式の設定を目的別に指定する例")
-    parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

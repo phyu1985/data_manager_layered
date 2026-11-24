@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast, overload, runtime_checkable
 
-import portalocker
 from pydantic import ValidationError
 from typing_extensions import Generic
 from typing_extensions import TypeVar as DefaultTypeVar
@@ -20,7 +19,7 @@ from DataManager.documents import MetadataValue, RowsDocument, normalize_row_sli
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.encryption import FileProtection
 from DataManager.external_editing import PlaintextEdit, view_plaintext
-from DataManager.file_io import CommitGuard, lock_file, read_last_nonblank_line, resolve_file_path, validate_lock_timeout, write_file_atomically
+from DataManager.file_io import CommitGuard, lock_data_file, lock_file, read_last_nonblank_line, resolve_file_path, validate_lock_timeout, write_file_atomically
 from DataManager.model_conversion import ModelBinding, ModelValue, SerializableValue
 from DataManager.serializers.csv import CsvSerializer
 from DataManager.serializers.kv import KvSerializer
@@ -744,13 +743,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
         """ 所有権を確保した区間内でのみ追記する。I/O中の強制割込はしない。
         """
         # 領域外の読取側とも同期する。保存先のガードは呼出側が先に確保している。
-        with portalocker.Lock(
-            str(target_path),
-            mode="ab",
-            timeout=self._lock_timeout_seconds,
-            flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
-            raise_on_release_error=True,
-        ) as stream:
+        with lock_data_file(target_path, timeout_seconds=self._lock_timeout_seconds, mode="ab") as stream:
             separator_newline = b"\n" if needs_separator_newline else b""
             stream.write(separator_newline + serialized_data_lines)
             stream.flush()

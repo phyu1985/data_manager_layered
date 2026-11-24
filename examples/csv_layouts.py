@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from DataManager import CsvHeaderOptions, CsvHeaderField, CsvOptions, CsvSerializer, RowsRepository
+from examples._output import example_output
 
 SAMPLES = Path(__file__).resolve().parent / "csv_data"
 
@@ -286,10 +287,11 @@ def run(directory: Path, *, pattern: str = "all"):
 
 def main():
     parser = argparse.ArgumentParser(description="CSVのa〜gをパターン別に読み書きする例")
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
     parser.add_argument("--pattern", choices=("all", "a", "b", "c", "d", "e", "f", "g"), default="all")
     arguments = parser.parse_args()
-    run(arguments.output, pattern=arguments.pattern)
+    with example_output(arguments.output) as directory:
+        run(directory, pattern=arguments.pattern)
 
 
 if __name__ == "__main__":

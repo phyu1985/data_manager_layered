@@ -4,12 +4,10 @@ import argparse
 from pathlib import Path
 from typing import Any
 from DataManager import FrameReader, RowsRepository
+from examples._output import example_output
 
 
-def main():
-    parser = argparse.ArgumentParser(description="DataFrameを返す読取窓口")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     repository = RowsRepository[dict[str, Any]](model=dict, base_directory=directory)
     repository.save("table.csv", [{"name": "A", "value": 1.5}, {"name": "B", "value": None}])
@@ -24,6 +22,13 @@ def main():
     assert frame.loc[0, "value"] == 1.5
     assert frame["value"].isna().sum() == 1
     print(frame)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="DataFrameを返す読取窓口")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

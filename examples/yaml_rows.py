@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from DataManager import RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository
+from examples._output import example_output
 
 
 class Reading(BaseModel):
@@ -117,15 +118,19 @@ def sample_versioned_rows(directory: Path):
     print("YAML V2 -> V3 -> V2:", document)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="YAMLのRowsとV2/V3の版変換")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     sample_plain_list(directory)
     sample_document(directory)
     sample_versioned_rows(directory)
     print("Output:", directory.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="YAMLのRowsとV2/V3の版変換")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

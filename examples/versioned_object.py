@@ -11,6 +11,7 @@ from DataManager.settings_versions import (
     downcast_v4_to_v3, downcast_v3_to_v2,
 )
 from Domain.models import Settings
+from examples._output import example_output
 
 
 def run(directory: Path):
@@ -77,8 +78,9 @@ def run(directory: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="VersionedObjectRepositoryの単独例")
-    parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

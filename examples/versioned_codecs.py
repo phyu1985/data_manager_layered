@@ -11,6 +11,7 @@ from DataManager import (
     ConfigurationError, SerializationError, FunctionCodec, ObjectModelCodec, ObjectRepository, RowsDocument, RowsFunctionCodec,
     RowsModelCodec, RowsRepository, VersionConverter, VersionedObjectRepository, VersionedRowsRepository,
 )
+from examples._output import example_output
 
 
 class Reading(BaseModel):
@@ -262,16 +263,20 @@ def sample_invalid_configuration(directory: Path):
     assert not directory.exists()
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Object / Rows共通のcodec構成")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     sample_object(directory / "object")
     sample_rows(directory / "rows")
     sample_custom_readers(directory / "custom")
     sample_invalid_configuration(directory / "invalid")
     print("Versioned codecs:", directory.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Object / Rows共通のcodec構成")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from DataManager import (
     CsvKeyValueHeaderOptions, CsvSerializer, Hdf5RowsSerializer, RowsDocument, RowsRepository,
     VersionConverter, VersionedRowsRepository,
 )
+from examples._output import example_output
 
 
 class Reading(BaseModel):
@@ -170,15 +171,19 @@ def sample_versioned_rows(directory: Path):
     print("CSV V0 / HDF5 V1:", document)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="HDF5の行一覧・attrs・版互換")
-    parser.add_argument("output_directory", type=Path)
-    directory = parser.parse_args().output_directory
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     sample_rows(directory)
     sample_nested_rows(directory)
     sample_versioned_rows(directory)
     print("Output:", directory.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="HDF5の行一覧・attrs・版互換")
+    parser.add_argument("output_directory", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output_directory) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

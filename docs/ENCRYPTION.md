@@ -80,7 +80,10 @@ GUIでは画面側でExitStackを維持し、edit_rows / edit_textをenter_conte
 
 既存のCLIはuser.csv固有のIDの一意性とパスワードハッシュの検証を引き続き行います。編集ではメモ帳で保存・終了してからEnterを押すと反映し、openで再起動、cancelで取消できます。
 
+引数を省略すると、架空の暗号化CSVを用意して外部エディタで開きます。実際の利用者一覧を開く場合は共有フォルダを指定します。
+
 ```powershell
+python -m View.account_editor
 python -m View.account_editor D:/analysis-data/accounts
 python -m View.account_editor D:/analysis-data/accounts --read-only
 ```

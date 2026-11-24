@@ -10,6 +10,7 @@ from DataManager import (
     CsvSerializer, JsonlSerializer, RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
     CsvKeyValueHeaderOptions,
 )
+from examples._output import example_output
 
 
 class CaptureMetadata(BaseModel):
@@ -94,13 +95,17 @@ def rows_example(directory: Path):
     assert saved.rows == [{"time": "0", "reading": "1.2"}]
 
 
-def main():
-    parser = argparse.ArgumentParser(description="VersionedRowsRepositoryの単独例")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     rows_example(directory)
     print(f"Versioned rows: {directory.resolve()}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="VersionedRowsRepositoryの単独例")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

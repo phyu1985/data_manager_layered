@@ -36,13 +36,14 @@ def open_storage(root: Path) -> Storage:
     assert not list(root.iterdir())
 
     # 共有ルートを初期化し、全端末が参照する識別ファイルと管理フォルダを確認する。
-    print("    次は shared を初期化し、作られる管理ファイルを確認します")
-    storage = Storage.initialize(shared)
+    print("    shared を初期化し、管理フォルダは settings/application_control に置きます")
+    storage = Storage.initialize(shared, control_directory="settings/application_control")
     descriptor = shared / "storage.json"
     control = storage.control_directory
-    assert control == shared / "application_control"
+    assert control == shared / "settings" / "application_control"
     assert (control / "guards").is_dir() and (control / "editors").is_dir()
     original = descriptor.read_text(encoding="utf-8")
+    assert json.loads(original)["control_directory"] == "settings/application_control"
     print(f"    initialize(shared) → {descriptor.relative_to(root)}、guards/、editors/ を作成")
     print(f"    storage.json の内容 → {original}")
 
@@ -98,8 +99,12 @@ def check_file_lock(storage: Storage, target: Path):
         try:
             with other.file_guard(target, timeout=0, purpose="read"):
                 raise AssertionError("先行保持中に同じガードを取得できました")
-        except AlreadyLocked:
-            print("    別の Storage が同じパスのガードを待ち時間0で取得 → AlreadyLocked。後続の with 本体には入りません")
+        except AlreadyLocked as error:
+            detail = str(error)
+            assert "操作=read" in detail and str(guard) in detail
+            assert "直近の取得記録=操作 save" in detail
+            assert f"PID {info.process_id}" in detail
+            print(f"    後続の with 本体には入りません。{detail}")
         assert guard.is_file()
 
         # どのファイルが排他されているか確かめるため、ガードを保持したままデータ本体を直接操作する。
@@ -119,7 +124,7 @@ def check_file_lock(storage: Storage, target: Path):
     print("    先行の with を抜けると .lock が消え、同じガードを取得できます")
 
 
-def check_edit(storage: Storage, target: Path, other_directory: Path):
+def check_edit(storage: Storage, target: Path, other_directory: Path, *, pause: bool = False):
     """ フォルダの編集権と、保存確定の短時間だけ存在するガードを観察する。
     """
     # 先行側と後続側が同じ管理場所で、同じフォルダの編集権を取り合う準備をする。
@@ -131,10 +136,10 @@ def check_edit(storage: Storage, target: Path, other_directory: Path):
     assert storage.editor(directory) is None
     with storage.edit(directory) as session:
         owner_file, = (control / "editors").glob("*.json")
-        # ここで一時停止し、所有者JSONが残り、短時間のガードは消えている状態を手元で確認する。
-        # Enterで先へ進む。待機中も編集権はこのセッションが保持する。
-        print(owner_file)
-        input()
+        # 実ファイルを手元で見たい場合だけ、編集権を維持したままEnterを待つ。
+        if pause:
+            print(owner_file)
+            input("所有者JSONを確認したら Enter を押してください。")
         owner = other.editor(directory)
         assert owner == session.owner
         assert not list((control / "guards").glob("*.lock"))
@@ -149,8 +154,9 @@ def check_edit(storage: Storage, target: Path, other_directory: Path):
         try:
             with other.edit(directory):
                 raise AssertionError("所有者の登録中に同じフォルダの編集権を取得できました")
-        except EditConflictError:
-            print("    同じフォルダを再び edit() → EditConflictError。既存の所有者登録で拒否します")
+        except EditConflictError as error:
+            assert str(directory) in str(error) and str(owner_file) in str(error)
+            print(f"    同じフォルダへの edit() を拒否しました。{error}")
         assert other.editor(directory) == session.owner
 
         # 対象フォルダだけを変え、先行側が編集中でも取得できることを比較する。
@@ -307,7 +313,7 @@ def check_upgrade(root: Path):
     print("    移行後は protocol=2 で開けます。領域IDとデータは同じで、旧ガードは消えました")
 
 
-def run(root: Path):
+def run(root: Path, *, pause: bool = False):
     """ 新規フォルダの中だけで、Storageの動きを確認する。
     """
     # 実データと同じ管理場所を使わないよう、既存の保存領域外に実行例専用の場所を作る。
@@ -329,7 +335,7 @@ def run(root: Path):
 
     # まず短時間のファイル排他、次に作業中の編集権を確認し、両者の役割を分けて追う。
     check_file_lock(storage, target)
-    check_edit(storage, target, other_directory)
+    check_edit(storage, target, other_directory, pause=pause)
 
     # 通常操作を確認した後に、権利の引継ぎ・例外・残存ガードの回収を順に試す。
     check_takeover(storage, target)
@@ -346,18 +352,25 @@ def main():
     """
     parser = argparse.ArgumentParser(description="空のフォルダからStorageの公開APIを確認")
     parser.add_argument("directory", nargs="?", type=Path, help="出力を残す場合の新規フォルダ")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pause", action="store_true", help="編集中の所有者JSONを確認するために一時停止")
+    mode.add_argument("--gui", action="store_true", help="PySide6の画面でガードの状態を操作して確認する")
     arguments = parser.parse_args()
+    if arguments.gui:
+        from View.storage_locks_gui import run as run_gui
+
+        raise SystemExit(run_gui(arguments.directory))
 
     # 出力先の指定があれば見本ファイルを残す。既存のフォルダは実行対象にしない。
     if arguments.directory is not None:
         if arguments.directory.exists():
             parser.error("既存フォルダは上書きしません。新規フォルダを指定してください")
-        run(arguments.directory)
+        run(arguments.directory, pause=arguments.pause)
         return
 
     # 出力先を省略した場合は一時領域で試し、途中で例外が出ても領域ごと片付ける。
     with TemporaryDirectory(prefix="dml-") as temporary:
-        run(Path(temporary) / "demo")
+        run(Path(temporary) / "demo", pause=arguments.pause)
     print("一時フォルダを削除しました。ファイルを残す場合は出力先を指定してください")
 
 

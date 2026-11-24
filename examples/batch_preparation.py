@@ -3,44 +3,9 @@
 import argparse
 from pathlib import Path
 
-from DataManager.application_settings import ApplicationSettings
-from DataManager.preparation.files import PreparationFiles
-from DataManager.repositories import RowsRepository
-from DataManager.settings_versions import SettingsDocument, create_settings_repository
-from DataManager.storage import Storage
-from Domain.models import Settings
-from Domain.raw import RawReading
 from UseCase.batch_preparation import BatchPreparationUseCase
-
-
-def create_sample(directory: Path) -> ApplicationSettings:
-    """ 作成済みの設定と未加工の入力を用意する。実データは使わない。
-    """
-    # 新規のサンプル領域に、加工可・不正な倍率・後で条件変更・初めから対象外の四対象を作る。
-    directory.mkdir(parents=True, exist_ok=False)
-    Storage.select(directory)
-    datasets = directory / "datasets"
-    readings = RowsRepository(model=RawReading, base_directory=datasets)
-    settings = create_settings_repository(datasets)
-    for name, gain, enabled in (
-        ("ready", 1.0, True),
-        ("invalid", 0.0, True),
-        ("changed", 1.0, True),
-        ("excluded", 1.0, False),
-    ):
-        readings.save(
-            Path(name) / "readings.csv",
-            [RawReading(value=value) for value in (100, 112, 130)],
-        )
-        settings.save(
-            Path(name) / "settings.yaml",
-            SettingsDocument(settings=Settings(threshold=10, gain=gain, generate_output=enabled), retained_values={}),
-        )
-    return ApplicationSettings(
-        accounts_directory=directory / "accounts",
-        datasets_directory=datasets,
-        default_settings=Settings(threshold=10),
-    )
+from UseCase.sample_preparation import disable_sample_output, prepare_batch_sample as create_sample
+from examples._output import example_output
 
 
 def sample(directory: Path):
@@ -58,11 +23,7 @@ def sample(directory: Path):
     print("選択済み:", [target.name for target in batch.selected])
 
     # 一覧表示後に別操作が設定を変更した状況を作る。処理前の再読で選択条件の変化を検出する。
-    files = PreparationFiles(settings.datasets_directory)
-    with Storage.discover(directories[2]).edit(directories[2]) as editing:
-        changed = files.load(directories[2], default_settings=settings.default_settings)
-        changed.settings.generate_output = False
-        files.save(changed, commit_guard=editing.commit_guard)
+    disable_sample_output(settings, directories[2])
 
     # 一対象ずつ処理して結果を受け取る。失敗・スキップがあっても、次の対象へ進める。
     for target in batch.selected:
@@ -84,16 +45,19 @@ def sample(directory: Path):
     assert [row.value for row in ready.measurements] == [0, 12, 30]
     assert batch.selected == ()
     print("再読後:", [(session.directory.name, session.measurements is not None) for session in batch.sessions])
+    print("保存したreadyの測定値:", [row.value for row in ready.measurements])
     assert not list((directory / "application_control" / "editors").glob("*.json"))
+    print("失敗・スキップ・選択外の測定ファイルは未作成。編集権も解放済みです")
 
 
 def main():
     parser = argparse.ArgumentParser(description="一覧のSessionを保持し、対象を選んで逐次加工")
-    parser.add_argument("directory", type=Path, help="未作成の出力先")
+    parser.add_argument("directory", type=Path, nargs="?", help="結果を残す新規出力先")
     arguments = parser.parse_args()
-    if arguments.directory.exists():
-        parser.error("未作成の出力先を指定してください")
-    sample(arguments.directory.resolve())
+    with example_output(arguments.directory) as directory:
+        if directory.exists():
+            parser.error("未作成の出力先を指定してください")
+        sample(directory.resolve())
 
 
 if __name__ == "__main__":

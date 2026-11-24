@@ -6,12 +6,10 @@ import numpy as np
 from DataManager import Storage
 from examples.analysis_bundle.files import AnalysisFiles
 from examples.analysis_bundle.models import Annotation, History, Layout, Presets, Result, Segment
+from examples._output import example_output
 
 
-def main():
-    parser = argparse.ArgumentParser(description="配列を含む8ファイルの解析一式")
-    parser.add_argument("output", type=Path)
-    root = parser.parse_args().output
+def run(root: Path):
     root.mkdir(parents=True, exist_ok=False)
     storage = Storage.initialize(root)
 
@@ -69,6 +67,13 @@ def main():
     assert all((source / name).read_bytes() == raw for name, raw in before.items())
     assert (destination / current.signal).stat().st_size < (source / legacy.signal).stat().st_size
     print("8-file analysis bundle:", root.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="配列を含む8ファイルの解析一式")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as root:
+        run(root)
 
 
 if __name__ == "__main__":

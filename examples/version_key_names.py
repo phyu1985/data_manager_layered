@@ -11,6 +11,7 @@ from DataManager import (
     BlockRow, BlockRowsOptions, BlockRowsSerializer, CsvHeaderField, CsvHeaderOptions, JsonlSerializer,
     RowsRepository, VersionConverter, VersionedRowsRepository,
 )
+from examples._output import example_output
 
 
 class Config(BaseModel):
@@ -118,8 +119,9 @@ def sample_version_key_names(directory: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="V0のconfigとV1のversionの対応")
-    parser.add_argument("output", type=Path)
-    sample_version_key_names(parser.parse_args().output)
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        sample_version_key_names(directory)
 
 
 if __name__ == "__main__":

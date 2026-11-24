@@ -16,6 +16,7 @@ from DataManager import (
     VersionedWaveformRepository, WaveformDocument, WaveformHeader, WaveformModelCodec,
     WaveformOptions, WaveformRepository,
 )
+from examples._output import example_output
 
 
 class Meta(BaseModel):
@@ -269,10 +270,7 @@ def sample_injected_encryption(directory: Path):
     np.testing.assert_array_equal(repository.peek("encrypted.shn"), value.data)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="圧縮配列と版付き波形")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     sample_array_compression(directory / "array")
     sample_hdf5_compression()
@@ -280,6 +278,13 @@ def main():
     sample_binary_options(directory / "binary_options")
     sample_injected_encryption(directory / "encryption")
     print("Array / waveform examples:", directory.resolve())
+
+
+def main():
+    parser = argparse.ArgumentParser(description="圧縮配列と版付き波形")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

@@ -9,12 +9,12 @@ Python 3.12以上 / Pydantic v2。生データの読取から加工・解析・�
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe main.py outputs/first-run
+.\.venv\Scripts\python.exe main.py
 .\.venv\Scripts\python.exe main.py outputs/excel-run --report-format xlsx
-.\.venv\Scripts\python.exe -m examples.application_sessions outputs/session-run
+.\.venv\Scripts\python.exe -m examples.application_sessions
 ```
 
-出力先は未作成のフォルダを指定します。main.pyは設定YAML・測定JSONL・帳票の3ファイルと共有管理情報を作成します。Session例は利用者選択→前準備→加工→解析を模擬します。
+引数なしで一時領域にサンプルを出力します。結果を残す場合は、Excelの例のように未作成の出力先を指定します。main.pyは設定YAML・測定JSONL・帳票の3ファイルと共有管理情報を作成します。Session例は利用者選択→前準備→加工→解析を模擬します。
 
 ## 必要な資料を選ぶ
 

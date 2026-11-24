@@ -11,6 +11,7 @@ from DataManager import (
     BlockRow, BlockRowsOptions, BlockRowsSerializer, CsvHeaderField, CsvHeaderOptions, JsonlSerializer,
     RowsDocument, RowsRepository, VersionConverter, VersionedRowsRepository,
 )
+from examples._output import example_output
 
 
 class CaptureMetadata(BaseModel):
@@ -204,15 +205,19 @@ def sample_mixed_models(directory: Path):
     assert json.loads(lines[2])["type"] == "note"
 
 
-def main():
-    parser = argparse.ArgumentParser(description="V0ブロックとV1 JSONLの版変換・モデル復元")
-    parser.add_argument("output", type=Path)
-    directory = parser.parse_args().output
+def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
     sample_single_model(directory)
     sample_unversioned_block(directory)
     sample_mixed_models(directory)
     print(f"Versioned block rows: {directory.resolve()}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="V0ブロックとV1 JSONLの版変換・モデル復元")
+    parser.add_argument("output", type=Path, nargs="?", help="結果を残す出力先")
+    with example_output(parser.parse_args().output) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

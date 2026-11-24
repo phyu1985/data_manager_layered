@@ -1,0 +1,27 @@
+{
+	"folders": [
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+		"python.defaultInterpreterPath": "C:\\env\\py3133\\Scripts\\python.exe",
+		"files.autoSave": "onFocusChange",
+		"workbench.editor.focusRecentEditorAfterClose": false,
+		"workbench.editor.wrapTabs": true,
+		"workbench.editor.tabSizing": "shrink",
+		"explorer.compactFolders": false,
+	    "editor.fontSize": 11,
+    	"terminal.integrated.fontSize": 14,
+		"workbench.colorTheme": "Dark Modern",
+		"workbench.preferredDarkColorTheme": "Dark Modern",
+		"workbench.preferredLightColorTheme": "Dark Modern",
+		"workbench.iconTheme": "material-icon-theme",
+		"workbench.tree.indent": 10,
+		"files.trimTrailingWhitespace": true,
+		"python.terminal.activateEnvInCurrentTerminal": true,
+		"python.languageServer": "Pylance",
+		"python.envFile": "${workspaceFolder}/.env",
+    	"python.terminal.useEnvFile": true
+	}
+}

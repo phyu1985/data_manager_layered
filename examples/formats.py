@@ -1,5 +1,6 @@
 """ 各形式の実行例。波形は社内仕様と無関係な合成ヘッダーを使用する。
 """
+import argparse
 import json
 from pathlib import Path
 import struct
@@ -8,6 +9,7 @@ from typing import Any, BinaryIO
 from pydantic import BaseModel
 
 from DataManager import ObjectRepository, RowsRepository, WaveformHeader, WaveformOptions, WaveformRepository
+from examples._output import example_output
 
 
 class User(BaseModel):
@@ -29,8 +31,8 @@ def read_example_header(stream: BinaryIO) -> WaveformHeader:
     return WaveformHeader(values=header_values, data_offset=4 + header_size)
 
 
-def main():
-    output_directory = Path("outputs/formats")
+def run(output_directory: Path):
+    output_directory.mkdir(parents=True, exist_ok=False)
     from DataManager.storage import Storage
     if Storage.find(output_directory) is None:
         Storage.initialize(output_directory)
@@ -68,6 +70,13 @@ def main():
     print("波形:", waveform_repository.load("synthetic_wave.bin").data.tolist())
     print("波形peek:", waveform_repository.peek("synthetic_wave.bin").tolist())
     print("保存先:", output_directory)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="合成データでファイル形式を確認する")
+    parser.add_argument("output_directory", type=Path, nargs="?", help="結果を残す新規出力先")
+    with example_output(parser.parse_args().output_directory) as directory:
+        run(directory)
 
 
 if __name__ == "__main__":

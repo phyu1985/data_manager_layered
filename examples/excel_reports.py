@@ -1,10 +1,12 @@
 """ 実行: python -m examples.excel_reports -> 2方式のExcel帳票と編集可能なテンプレートを作る。
 """
+import argparse
 from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from DataManager.Excel import ReportGenerator, ReportItem, ReportRecord, ReportSpec, SheetSpec, Column, Comparison
+from examples._output import example_output
 
 
 class Item(ReportItem):
@@ -202,9 +204,8 @@ def make_template(path: Path):
     wb.save(path)
 
 
-if __name__ == "__main__":
-    root = Path("outputs/excel")
-    root.mkdir(parents=True, exist_ok=True)
+def run(root: Path):
+    root.mkdir(parents=True, exist_ok=False)
 
     # 同じReportRecordの一覧を、コード定義とExcelテンプレートの二通りで帳票へ流し込む。
     records = sample_records()
@@ -214,3 +215,14 @@ if __name__ == "__main__":
     engine.code(records, example_spec()).save(root / "帳票_コード方式.xlsx")
     engine.template(records, template).save(root / "帳票_テンプレート方式.xlsx")
     print("テンプレート、コード方式の帳票、テンプレート方式の帳票を作成しました")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="コード方式とテンプレート方式でExcel帳票を作る")
+    parser.add_argument("output_directory", type=Path, nargs="?", help="結果を残す新規出力先")
+    with example_output(parser.parse_args().output_directory) as directory:
+        run(directory)
+
+
+if __name__ == "__main__":
+    main()

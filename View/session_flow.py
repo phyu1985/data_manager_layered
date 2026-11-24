@@ -2,12 +2,14 @@
 """
 import argparse
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from pydantic import SecretStr
 
 from UseCase.application_context import AppContext, load_context
 from UseCase.login import LoginAuthenticationError, LoginConflictError, LoginUseCase, list_users
 from UseCase.preparation import PreparationEditor, analyze, process
+from UseCase.sample_session import SAMPLE_FILE_PASSWORD, prepare_sample_session
 from View.password_hash import read_password
 
 
@@ -90,11 +92,30 @@ def main():
     """ 設定と対象を指定してログインし、同じ画面の流れを実行する。
     """
     parser = argparse.ArgumentParser(description="ログインして前準備から解析まで実行")
-    parser.add_argument("settings", type=Path, help="application.jsonの場所")
-    parser.add_argument("directory", type=Path, help="作業対象のフォルダ")
-    parser.add_argument("user_id", help="ログインするユーザーID")
+    parser.add_argument("settings", type=Path, nargs="?", help="application.jsonの場所。省略時はサンプル")
+    parser.add_argument("directory", type=Path, nargs="?", help="作業対象のフォルダ")
+    parser.add_argument("user_id", nargs="?", help="ログインするユーザーID")
     parser.add_argument("--encrypted-accounts", action="store_true", help="user.csvの復号パスワードも入力")
     arguments = parser.parse_args()
+
+    # 対象が未指定なら、架空の利用者と測定入力で実際のログイン・保存を通す。
+    if arguments.settings is None:
+        with TemporaryDirectory(prefix="dml-") as temporary:
+            key = SAMPLE_FILE_PASSWORD if arguments.encrypted_accounts else None
+            context, directory, password = prepare_sample_session(Path(temporary) / "session", file_password=key)
+            print("一時領域で架空の利用者としてログインします。")
+            run(
+                context,
+                directory,
+                user_id="yamada",
+                password=password,
+                file_password=SecretStr(key) if key is not None else None,
+            )
+        print("ログアウトし、一時領域を片付けました。")
+        return
+
+    if arguments.directory is None or arguments.user_id is None:
+        parser.error("実データで実行する場合は、設定・作業フォルダ・ユーザーIDをすべて指定してください")
 
     context = load_context(arguments.settings)
     file_password = read_password("CSVの復号パスワード: ") if arguments.encrypted_accounts else None

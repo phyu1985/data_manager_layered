@@ -1,11 +1,26 @@
 # 生データから再解析・帳票まで
 
 ```powershell
+python -m View.end_to_end
 python main.py outputs/run01
 python main.py outputs/run02 --report-format xlsx
 ```
 
-処理は[UseCase/end_to_end.py](../UseCase/end_to_end.py)、表示は[View/end_to_end.py](../View/end_to_end.py)です。
+処理は[UseCase/end_to_end.py](../UseCase/end_to_end.py)、表示は[View/end_to_end.py](../View/end_to_end.py)です。引数なしではサンプルの生データを使い、一時領域に結果を出力します。
+
+`run()` をコードから呼ぶ場合も同じ手順を実行します。進み方を見るには `on_progress=print` を渡します。処理が完了すると、初回と再解析の集計、解析フォルダ、帳票ファイルを `DemoResult` で受け取れます。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from UseCase.end_to_end import run
+
+with TemporaryDirectory() as temporary:
+    result = run(Path(temporary) / "output", on_progress=print)
+    print(result.first.order, result.second.order)
+    print(result.analysis_directory, result.report_path)
+```
 
 ```mermaid
 flowchart LR

@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Sequence
-from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from datetime import datetime, timezone
 import getpass
 from io import TextIOWrapper
@@ -39,6 +39,74 @@ class LockInfo(BaseModel):
     lock_id: str
     resources: tuple[str, ...] = Field(min_length=1)
     purpose: str
+
+
+def _lock_info_path(path: Path) -> Path:
+    return path.with_name(path.name + ".info.json")
+
+
+def _read_lock_info(path: Path) -> LockInfo | None:
+    """ 診断用の取得記録を読む。読めなくても元のロック失敗を維持する。
+    """
+    for candidate in (_lock_info_path(path), path):
+        try:
+            return LockInfo.model_validate_json(candidate.read_bytes())
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _permission_failure(error: PermissionError, operation: str) -> PermissionError:
+    """ OSの情報を残したまま、失敗した処理の段階を付ける。
+    """
+    winerror = getattr(error, "winerror", None)
+    reason = (
+        "共有制限（OSから保持元は特定できません）" if winerror in {32, 33}
+        else "アクセス拒否（権限やファイルの共有状態を確認してください）"
+    )
+    message = f"{operation} / {reason} / OSの詳細={error.strerror or str(error)}"
+    return PermissionError(error.errno, message, error.filename, winerror, error.filename2)
+
+
+def _lock_failure(
+    error: PermissionError | portalocker.exceptions.LockException,
+    path: Path,
+    *,
+    resources: Sequence[str],
+    purpose: str,
+    recorded: bool,
+) -> Exception:
+    """ 要求と取得記録を並べ、競合とアクセス拒否を区別する。
+    """
+    request = f"操作={purpose} / 対象={', '.join(resources)} / ロック先={path}"
+    if isinstance(error, PermissionError):
+        # OSが共有違反を報告した場合は、ガードの取得記録も確認する。
+        if recorded and getattr(error, "winerror", None) in {32, 33}:
+            info = _read_lock_info(path)
+            request = f"{request} / {_describe_holder(info)}"
+        return _permission_failure(error, f"ロック取得失敗。{request}")
+    if not isinstance(error, portalocker.exceptions.AlreadyLocked):
+        return portalocker.exceptions.LockException(f"ロック取得失敗。{request} / OSの詳細={error}", fh=error.fh)
+
+    # JSONは異常終了後にも残り得る。競合の判定はOSの結果を使い、記録は調査に使う。
+    info = _read_lock_info(path) if recorded else None
+    holder = _describe_holder(info, error.holder_pid)
+    return portalocker.exceptions.AlreadyLocked(
+        f"ロック競合。{request} / {holder} / OSの詳細={error}",
+        fh=error.fh,
+        holder_pid=error.holder_pid,
+    )
+
+
+def _describe_holder(info: LockInfo | None, holder_pid: int | None = None) -> str:
+    if info is not None:
+        return (
+            f"直近の取得記録=操作 {info.purpose}、対象 {', '.join(info.resources)}、"
+            f"{info.user}@{info.host} (PID {info.process_id})、取得時刻 {info.acquired_at.isoformat()}"
+        )
+    if holder_pid is not None:
+        return f"OS報告の保持プロセス=PID {holder_pid}"
+    return "取得者情報は確認できません"
 
 
 class LockCleanupIssue(BaseModel):
@@ -102,6 +170,9 @@ def _cleanup_lock_file(path: Path) -> tuple[bool, LockCleanupIssue | None]:
             current = path.lstat()
             if not stat.S_ISREG(current.st_mode) or not os.path.samestat(identity, current):
                 return False, LockCleanupIssue(path=path, kind="unsafe", reason="取得中に対象が差し替えられました")
+            # 非待機で取得できたガードと対になる診断記録だけを片付ける。
+            with suppress(OSError):
+                _lock_info_path(path).unlink(missing_ok=True)
             if os.name != "nt":
                 # POSIXは保持中に削除する。通常の取得者はTemporaryFileLockで同一性を再確認する。
                 path.unlink()
@@ -125,7 +196,8 @@ def _cleanup_lock_file(path: Path) -> tuple[bool, LockCleanupIssue | None]:
     except FileNotFoundError:
         return False, None
     except portalocker.exceptions.AlreadyLocked as error:
-        return False, LockCleanupIssue(path=path, kind="busy", reason=str(error))
+        detail = _lock_failure(error, path, resources=(str(path),), purpose="cleanup", recorded=True)
+        return False, LockCleanupIssue(path=path, kind="busy", reason=str(detail))
     except portalocker.exceptions.LockException as error:
         return False, LockCleanupIssue(path=path, kind="error", reason=str(error))
     except OSError as error:
@@ -176,7 +248,12 @@ def temporary_lock(
         flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
         raise_on_release_error=True,
     )
-    stream = cast(TextIOWrapper, lock.acquire())
+    try:
+        stream = cast(TextIOWrapper, lock.acquire())
+    except (PermissionError, portalocker.exceptions.LockException) as error:
+        raise _lock_failure(error, path, resources=resources, purpose=purpose, recorded=True) from error
+
+    diagnostic = _lock_info_path(path)
     try:
         # 取得できた処理だけが記録を更新する。記録に失敗した場合もfinallyで解放する。
         info = LockInfo(
@@ -191,18 +268,52 @@ def temporary_lock(
         stream.reconfigure(encoding="utf-8", newline="\n")
         stream.seek(0)
         stream.truncate(0)
-        stream.write(info.model_dump_json(indent=2) + "\n")
+        payload = info.model_dump_json(indent=2) + "\n"
+        stream.write(payload)
         stream.flush()
         os.fsync(stream.fileno())
+
+        # 排他中に別ハンドルから.lockを読めない場合に備え、同じ内容を診断用に公開する。
+        with suppress(OSError):
+            write_file_atomically(diagnostic, payload.encode("utf-8"))
         yield info
     finally:
+        # 次の取得者の記録を消さないよう、自分のロックを解放する前に片付ける。
+        with suppress(OSError):
+            diagnostic.unlink(missing_ok=True)
         try:
             lock.release()
         except PermissionError as error:
             # Windowsで他の待機者・取得者が開いていれば、最後に閉じる処理へ削除を委ねる。
             # 権限不足などの削除失敗は隠さず、共有違反だけを通常の引継ぎとして扱う。
             if os.name != "nt" or error.winerror != 32:
-                raise
+                raise _permission_failure(error, f"ガードの解放に失敗。ロック先={path}") from error
+
+
+@contextmanager
+def lock_data_file(
+    path: Path,
+    *,
+    timeout_seconds: float,
+    mode: Literal["rb", "ab"],
+) -> Generator[BinaryIO, None, None]:
+    """ データ本体をロックし、取得時の競合と本体I/Oの失敗を分ける。
+    """
+    exclusive = mode == "ab"
+    purpose = "append" if exclusive else "read"
+    lock = portalocker.Lock(
+        str(path),
+        mode=mode,
+        timeout=timeout_seconds,
+        flags=(portalocker.LOCK_EX if exclusive else portalocker.LOCK_SH) | portalocker.LOCK_NB,
+        raise_on_release_error=True,
+    )
+    with ExitStack() as stack:
+        try:
+            stream = cast(BinaryIO, stack.enter_context(lock))
+        except (PermissionError, portalocker.exceptions.LockException) as error:
+            raise _lock_failure(error, path, resources=(str(path),), purpose=purpose, recorded=False) from error
+        yield stream
 
 
 @contextmanager
@@ -219,9 +330,13 @@ def lock_file(
     from DataManager.storage import Storage
 
     storage = Storage.find(path.parent)
-    if storage is not None:
-        if not read_only:
+    if not read_only:
+        try:
             path.parent.mkdir(parents=True, exist_ok=True)
+        except PermissionError as error:
+            raise _permission_failure(error, f"保存先のフォルダを準備できません。保存先={path}") from error
+
+    if storage is not None:
         with storage.file_guard(path, timeout_seconds, purpose="read" if read_only else purpose):
             yield
         return
@@ -229,18 +344,11 @@ def lock_file(
     if read_only:
         # 単独の入力は実ファイルを共有ロックする。存在しない親も作成しない。
         # JSONLの直接追記側も実ファイルを排他ロックし、途中のレコードを読ませない。
-        with portalocker.Lock(
-            str(path),
-            mode="rb",
-            timeout=timeout_seconds,
-            flags=portalocker.LOCK_SH | portalocker.LOCK_NB,
-            raise_on_release_error=True,
-        ):
+        with lock_data_file(path, timeout_seconds=timeout_seconds, mode="rb"):
             yield
         return
 
     # 単独保存は処理中だけ隣にガードを置き、隠し管理フォルダを増やさない。
-    path.parent.mkdir(parents=True, exist_ok=True)
     with temporary_lock(
         path.with_name(path.name + ".lock"),
         timeout_seconds=timeout_seconds,
@@ -294,7 +402,10 @@ def write_file_atomically(
     呼び出し元が必要なロックを保持すること。失敗時も一時ファイルを片付ける。
     """
     # 置換が同じファイルシステム内で行われるよう、保存先と同じディレクトリへ作る。
-    file_descriptor, temporary_file_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        file_descriptor, temporary_file_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    except PermissionError as error:
+        raise _permission_failure(error, f"保存用の一時ファイルを作れません。保存先={path}") from error
     temporary_file_path = Path(temporary_file_name)
 
     try:
@@ -318,7 +429,7 @@ def write_file_atomically(
                     break
                 except PermissionError as error:
                     if os.name != "nt" or error.winerror not in {5, 32} or attempt == 5:
-                        raise
+                        raise _permission_failure(error, f"データ本体の置換に失敗。保存先={path}") from error
                     time.sleep(0.05)
     finally:
         # 成功時は置換で元の一時パスが消え、失敗時だけ一時ファイルが残る。
