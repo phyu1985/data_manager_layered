@@ -55,6 +55,7 @@ def sample_records() -> list[Record]:
 
 
 def example_spec() -> ReportSpec:
+    # 抽出条件・親の列・明細の列・配置順をシートごとに宣言する。入力モデルの形は変更しない。
     return ReportSpec(
         sort_field=None,
         descending=False, # タイトルで位置を決めるので並べ替え不要
@@ -107,6 +108,7 @@ def make_template(path: Path):
     if cfg is None:
         raise RuntimeError("テンプレート用のシートを作成できませんでした")
 
+    # 設定シートへ抽出条件と列の対応を書く。生成したテンプレートは後からExcelで編集できる。
     cfg.title = "__report__"
     cfg["A1"] = "sort_field"
     cfg["B1"] = None  # 空欄: ソートしない
@@ -150,6 +152,7 @@ def make_template(path: Path):
     cfg.freeze_panes = "A5"
 
     def setup(name: str, rec_fields: list[str], item_fields: list[tuple[str, str]]) -> Worksheet:
+        # 帳票シートへ親項目と明細項目の差込み位置を配置し、同じレイアウトを複数レコードへ使う。
         ws = wb.create_sheet(name)
         item_start = len(rec_fields) + 1
         item_end = item_start + len(item_fields) - 1
@@ -202,6 +205,8 @@ def make_template(path: Path):
 if __name__ == "__main__":
     root = Path("outputs/excel")
     root.mkdir(parents=True, exist_ok=True)
+
+    # 同じReportRecordの一覧を、コード定義とExcelテンプレートの二通りで帳票へ流し込む。
     records = sample_records()
     engine = ReportGenerator(Record, Item)
     template = root / "帳票テンプレート.xlsx"

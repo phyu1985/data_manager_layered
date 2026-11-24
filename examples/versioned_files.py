@@ -14,6 +14,7 @@ from examples.versioned_rows import rows_example
 def yaml_example(directory: Path):
     """ 保存先とは別のテンプレートディレクトリを構成し、同じFileServiceで扱う。
     """
+    # 出力先とは別の場所に版ごとのテンプレートを置き、コメントと旧綴りを含む見本を用意する。
     templates = directory / "templates"
     templates.mkdir(parents=True)
     (templates / "v4.yaml").write_text(
@@ -24,6 +25,8 @@ def yaml_example(directory: Path):
         "# Legacy settings\nversion: 2\nthreashold: 0  # Legacy spelling\n",
         encoding="utf-8",
     )
+
+    # Repositoryへテンプレートの場所と版の対応を渡す。FileServiceは保存先だけを固定する。
     repository = create_settings_repository(
         directory / "data",
         template_directory=templates,
@@ -36,6 +39,7 @@ def yaml_example(directory: Path):
     current.save(document, overwrite=True)
     assert "Decision level" in (directory / "data/settings.yaml").read_text(encoding="utf-8")
 
+    # 同じ現在モデルをV2の別ファイルへ出力し、V2にない項目が含まれないことを確認する。
     legacy = FileService(repository=repository.for_version(2), path="settings_v2.yaml")
     legacy.save(document)
     raw = ObjectRepository(model=dict, base_directory=directory / "data").load("settings_v2.yaml")
@@ -43,6 +47,8 @@ def yaml_example(directory: Path):
     # 同じRepositoryのJSON出力に、YAMLテンプレートは適用しない。
     current.save_as("settings.json", document)
     assert current.load().settings.generate_output is False
+
+    # V3の欠落値はcastで補完する。V4の明示的なFalseは周囲のファイルの有無で変えない。
     raw_repository = ObjectRepository(model=dict, base_directory=directory / "data")
     raw_repository.save("v3.json", {"version": 3, "threshold": 20, "gain": 2})
     assert repository.load("v3.json").settings.generate_output is True
@@ -59,6 +65,7 @@ def yaml_example(directory: Path):
 def blocks_example(directory: Path):
     """ 同名列を属性の所属先へ分け、8行固定のまま読み書きする。
     """
+    # 本体の列と属性8行の列を所属先で区別する。同じstart・lengthでも一つの辞書へ混ぜない。
     serializer = BlockRowsSerializer(
         options=BlockRowsOptions(
             delimiter=",",
@@ -91,6 +98,8 @@ def blocks_example(directory: Path):
         length_mm=20,
         attrs=[Attribute(name=f"attr{i + 1}", value=i / 10, start=100 + i, length=2) for i in range(8)],
     )
+
+    # 属性一覧を持つモデルを一レコードとして保存し、同じ階層で復元できることを確認する。
     file.save([value])
     assert file.load() == [value]
 

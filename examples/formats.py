@@ -23,6 +23,7 @@ class Event(BaseModel):
 def read_example_header(stream: BinaryIO) -> WaveformHeader:
     """ この実行例だけの長さ付きJSONを解析する。実際の社内形式ではない。
     """
+    # 先頭4バイトからヘッダー長を読み、本体の開始位置を明示する。この境界規則は架空例専用。
     header_size = int.from_bytes(stream.read(4), "little")
     header_values = json.loads(stream.read(header_size))
     return WaveformHeader(values=header_values, data_offset=4 + header_size)
@@ -33,16 +34,20 @@ def main():
     from DataManager.storage import Storage
     if Storage.find(output_directory) is None:
         Storage.initialize(output_directory)
+
+    # 同じ単一モデルをJSON・YAML・KVへ保存し、拡張子で形式を選べることを確認する。
     user = User(id="u1", name="Alice")
     user_repository = ObjectRepository(model=User, base_directory=output_directory)
     for extension in ("json", "yaml", "txt"):
         user_repository.save(f"user.{extension}", user)
         print(f"単一モデル({extension}):", user_repository.load(f"user.{extension}"))
 
+    # 一覧はRowsRepositoryへ渡す。単一オブジェクトの保存と行単位の保存を分ける。
     users_repository = RowsRepository(model=User, base_directory=output_directory)
     users_repository.save("users.csv", [user])
     print("CSV:", users_repository.load("users.csv"))
 
+    # 二種類の行モデルを登録し、追記後もそれぞれの型として復元できることを確認する。
     event_repository = RowsRepository[User | Event](model=(User, Event), base_directory=output_directory)
     event_repository.save("events.jsonl", [user, Event(id="e1", message="started")])
     event_repository.append_jsonl("events.jsonl", [Event(id="e2", message="finished")])

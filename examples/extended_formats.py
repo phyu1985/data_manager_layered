@@ -103,6 +103,7 @@ def run(output: Path, *, include_pandas: bool = False):
     if Storage.find(output) is None:
         Storage.initialize(output)
 
+    # 値だけのコメントヘッダーへキーを割り当てる。読み取った値は通常のモデル項目として扱う。
     legacy_kv = ObjectRepository(
         model=Settings,
         base_directory=SAMPLES,
@@ -114,6 +115,7 @@ def run(output: Path, *, include_pandas: bool = False):
     assert normalized.load("settings.txt") == settings
     assert not (output / "settings.txt").read_text(encoding="utf-8").startswith("#")
 
+    # キーのないメタ行と旧列名を入力の文法として指定し、意味の変更は後のcastへ分ける。
     csv = CsvSerializer(
         options=CsvOptions(columns=("time", "reading")),
         metadata=CsvHeaderOptions(
@@ -128,6 +130,8 @@ def run(output: Path, *, include_pandas: bool = False):
         base_directory=SAMPLES,
         serializers_by_extension={".csv": csv},
     )
+
+    # 旧辞書をupcastしてから現在モデルへ検証する。読込時の版はファイルのメタから判別する。
     versioned_repository = VersionedRowsRepository(
         repository=raw_repository,
         converter=VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast}),
@@ -146,6 +150,7 @@ def run(output: Path, *, include_pandas: bool = False):
     legacy_file.save_document('legacy.jsonl', current)
     assert legacy_file.load_document('legacy.jsonl') == current
 
+    # 二行を一レコードへまとめる文法を指定し、RowsRepositoryからは通常の一覧として扱う。
     options = BlockRowsOptions(rows=(BlockRow.root("name", "value"), BlockRow.root("unit", "status")))
     block_serializer = BlockRowsSerializer(options=options)
     records = RowsRepository(model=Record, base_directory=SAMPLES, serializers_by_extension={".txt": block_serializer}).load(
@@ -155,6 +160,7 @@ def run(output: Path, *, include_pandas: bool = False):
     block_output.save("records.txt", records)
     assert block_output.load("records.txt") == records
 
+    # 二段の入力から必要な表を別々に読む。下段の列数など形式固有の解釈は専用Serializerへ任せる。
     first = RowsRepository[dict[str, Any]](
         model=dict,
         base_directory=SAMPLES,
@@ -169,6 +175,8 @@ def run(output: Path, *, include_pandas: bool = False):
     ).load_document(
         "compound.csv",
     )
+
+    # 二表を同じファイルへ保存するときは全体をまとめ、一方の保存で他方を消さない。
     whole_file = ObjectRepository[dict[str, Any]](
         model=dict,
         base_directory=output,
@@ -182,6 +190,7 @@ def run(output: Path, *, include_pandas: bool = False):
         },
     )
 
+    # キーのない位置依存のテキストは専用Serializerで辞書へ復元し、旧単位の変換へ渡す。
     positional = ObjectRepository[dict[str, Any]](
         model=dict,
         base_directory=SAMPLES,
@@ -196,6 +205,8 @@ def run(output: Path, *, include_pandas: bool = False):
 
     if include_pandas:
         from DataManager.frames import from_frame, to_frame
+
+        # 表計算が必要な場面だけDataFrameへ変換する。列順とdtypeを指定し、モデルへの戻し方も確認する。
         frame = to_frame(current.rows, columns=("time", "value"), dtypes={"time": "Int64", "value": "Float64"})
         assert from_frame(frame, model=Measurement) == current.rows
         channels = to_frame(second.rows, columns=tuple(second.rows[0]), dtypes={key: "Float64" for key in second.rows[0]})

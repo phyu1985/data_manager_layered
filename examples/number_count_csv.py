@@ -89,11 +89,14 @@ def downcast_v1_to_v0(document: dict[str, Any]) -> dict[str, Any]:
 def create_repository(directory: Path) -> VersionedRowsRepository[TableMetadata, TableRow]:
     """ V0の専用CSVとV1 JSONLを、同じモデル登録・版変換へ接続する。
     """
+    # V0の表名・件数・末尾Flagは専用Serializerへ閉じ、castにはメタとタグ付きdict行を渡す。
     raw = RowsRepository(
         model=dict,
         base_directory=directory,
         serializers_by_extension={".csv": NumberCountCsvSerializer(), ".jsonl": JsonlSerializer()},
     )
+
+    # NUMBERとCOUNTを現在モデルへ対応付け、V1 JSONLのmodelsにも同じ名前を使う。
     model_tags: dict[type[TableRow], str] = {NumberModel: "number", CountModel: "count"}
     return VersionedRowsRepository.for_models(
         repository=raw,
@@ -110,6 +113,7 @@ def create_repository(directory: Path) -> VersionedRowsRepository[TableMetadata,
 def make_document(rows: list[TableRow], *, flag: int | None) -> RowsDocument[TableMetadata, TableRow]:
     """ 編集後の件数を一か所で揃え、どの形式にも同じメタで保存する。
     """
+    # 行を追加・削除した後は種類別の件数も作り直す。Serializerに件数を推測させない。
     metadata = TableMetadata(
         version=CURRENT_VERSION,
         number=sum(isinstance(row, NumberModel) for row in rows),
@@ -124,6 +128,8 @@ def sample_roundtrip(directory: Path):
     """
     original = SOURCE.read_bytes()
     repository = create_repository(directory)
+
+    # V0の二表を現在の混在モデルへ復元し、V1とV0の再出力を同じ文書から作る。
     document = repository.load_document(SOURCE, metadata_model=TableMetadata)
     assert document.metadata == TableMetadata(version=1, number=1, count=2, flag=1)
     assert document.rows == [
@@ -152,6 +158,8 @@ def sample_optional_flag(directory: Path):
     """
     repository = create_repository(directory)
     original = repository.load_document(SOURCE)
+
+    # FlagのNoneだけを省略し、0は末尾へ保存する。偽値として一括除外しない。
     for flag, filename in ((None, "without_flag.csv"), (0, "flag_zero.csv")):
         document = make_document(original.rows, flag=flag)
         repository.for_version(0).save_document(filename, document)
@@ -170,6 +178,8 @@ def sample_edited_counts(directory: Path):
     """
     repository = create_repository(directory)
     original = repository.load_document(SOURCE)
+
+    # 追加後の行一覧から文書を組み直し、表の件数と実レコード数を揃えて保存する。
     document = make_document(
         [*original.rows, CountModel(index=3, order=5, value=6)],
         flag=original.metadata.flag,

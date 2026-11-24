@@ -17,6 +17,8 @@ def run(directory: Path):
     """ 形式変換・版変換・パス固定の三段を接続する。元の旧版ファイルは変更しない。
     """
     directory.mkdir(parents=True, exist_ok=False)
+
+    # テンプレートは保存先dataと別に置く。出力版ごとの書式を選び、現在値だけを差し込む。
     templates = directory / "templates"
     templates.mkdir()
     (templates / "v4.yaml").write_text(
@@ -24,6 +26,8 @@ def run(directory: Path):
         encoding="utf-8",
     )
     (templates / "v2.yaml").write_text("# Legacy settings\nversion: 2\nthreashold: 0\n", encoding="utf-8")
+
+    # rawは過去の項目をdictのまま読む。モデル検証で旧キーを捨てる前にcastへ渡す。
     raw = ObjectRepository(
         model=dict,
         base_directory=directory / "data",
@@ -34,6 +38,8 @@ def run(directory: Path):
             ),
         },
     )
+
+    # Repositoryのファイル操作へ、隣接版の変換と現在のSettingsDocument用codecを接続する。
     repository = VersionedObjectRepository(
         repository=raw,
         converter=VersionConverter(
@@ -46,6 +52,8 @@ def run(directory: Path):
     )
     raw.save("source_v2.yaml", {"version": 2, "threashold": 10, "operator_note": "keep"})
     source = FileService(repository=repository, path="source_v2.yaml")
+
+    # 旧版から現在モデルへ復元し、編集した値を現在版へ別名保存する。
     document = source.load()
     assert document.settings.threshold == 10
     document.settings.threshold = 15
@@ -57,6 +65,8 @@ def run(directory: Path):
     text = (directory / "data/current.yaml").read_text(encoding="utf-8")
     assert "\n\nretained_values:" in text
     assert list(raw.load("current.yaml"))[-1] == "retained_values"
+
+    # 旧システム向けはfor_versionで出力版を選ぶ。入力の決定版は上書きしない。
     legacy = FileService(repository=repository.for_version(2), path="export_v2.yaml")
     legacy.save(document)
     assert raw.load("source_v2.yaml")["threashold"] == 10

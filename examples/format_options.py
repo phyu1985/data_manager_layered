@@ -55,6 +55,7 @@ class BlockItem(BaseModel):
 def sample_jsonl(directory: Path):
     """ 通常モデルの固定tagを指定し、二種類の行を保存・追記・再読する。
     """
+    # 型ごとの固定名を一か所で登録する。判別子はSerializerが付けるため業務モデルへ追加しない。
     serializer = JsonlSerializer.for_models(model_tags={Measurement: "measurement", Note: "note"})
     repository = RowsRepository[Measurement | Note](
         model=(Measurement, Note),
@@ -75,6 +76,8 @@ def sample_kv_values(directory: Path):
         "# description\n# 2026-11-10\n# 0\nthreshold: 3\n",
         encoding="utf-8",
     )
+
+    # 値だけのコメントへ順番にキーを与える。skipはこの専用ヘッダの先頭説明だけに使う。
     options = KvOptions().with_value_header(("saved_at", "version"), skip=1)
     repository = ObjectRepository(
         model=Settings,
@@ -84,6 +87,7 @@ def sample_kv_values(directory: Path):
     settings = repository.load("values_header.txt")
     assert settings == Settings(saved_at="2026-11-10", version=0, threshold=3)
 
+    # 取り込んだ値は通常のKVへ保存する。元のコメント位置を再現する処理ではない。
     normalized = ObjectRepository(model=Settings, base_directory=directory)
     normalized.save("normalized_values.txt", settings)
     assert normalized.load("normalized_values.txt") == settings
@@ -97,6 +101,8 @@ def sample_kv_pairs(directory: Path):
         "# saved_at: 2026-11-10\n# version: 0\nthreshold: 3\n",
         encoding="utf-8",
     )
+
+    # コメント自身にあるキーを読み、値だけのヘッダ用のキー一覧は与えない。
     repository = ObjectRepository(
         model=Settings,
         base_directory=directory,
@@ -108,6 +114,7 @@ def sample_kv_pairs(directory: Path):
 def sample_blocks(directory: Path):
     """ 列と保存見出しを、モデル直下・属性一覧ごとの行定義へまとめる。
     """
+    # rootはモデル直下、itemsは子の属性一覧へ対応付ける。同じ属性名も所属先で区別する。
     serializer = BlockRowsSerializer(
         options=BlockRowsOptions(
             rows=(

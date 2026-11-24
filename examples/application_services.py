@@ -70,6 +70,8 @@ def run(output_directory: Path):
     output_directory.mkdir(parents=True, exist_ok=False)
     if Storage.find(output_directory) is None:
         Storage.initialize(output_directory)
+
+    # 保存先とRepositoryを用途別の窓口へまとめる。以降の操作では同じ構成を使い回す。
     files = create_project_files(output_directory)
 
     # ユースケースは保存先や拡張子を繰り返さず、用途と値だけで入出力できる。
@@ -80,6 +82,8 @@ def run(output_directory: Path):
             MeasurementRecord(label="final", value=None),
         ],
     )
+
+    # 空のJSONLを用意してから異なる型のイベントを追記する。型の復元はRows側へ任せる。
     files.events.save([])
     files.events.append(
         [
@@ -88,6 +92,7 @@ def run(output_directory: Path):
         ],
     )
 
+    # 保存した内容を同じ窓口で再読し、値と混在モデルの復元結果を確認する。
     print("設定:", files.settings.load())
     print("測定:", files.measurements.load())
     print("ログの型:", [type(event).__name__ for event in files.events.load()])

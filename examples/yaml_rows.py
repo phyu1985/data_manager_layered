@@ -31,6 +31,8 @@ def sample_plain_list(directory: Path):
     source = directory / "rows.yaml"
     source.write_text("- name: A\n  value: 1\n- name: B\n  value: 2\n", encoding="utf-8")
     repository = RowsRepository(model=Reading, base_directory=directory)
+
+    # ルートlistをそのまま読み、Object用のマッピングへ包み直さずに保存する。
     rows = repository.load("rows.yaml")
     assert rows == [Reading(name="A", value=1), Reading(name="B", value=2)]
     assert repository.load_document("rows.yaml").metadata == {}
@@ -44,6 +46,8 @@ def sample_document(directory: Path):
     """ metadata/rowsの文書を保存し、メタも型付きで読み戻す。
     """
     repository = RowsRepository(model=Reading, base_directory=directory)
+
+    # メタを残す場合はRowsDocumentを使う。行だけのsaveと文書保存の形を区別する。
     document = RowsDocument(
         metadata=ReportMetadata(version=3, title="Sample"),
         rows=[Reading(name="A", value=1)],
@@ -88,6 +92,8 @@ def sample_versioned_rows(directory: Path):
         ),
     )
     original = (directory / "v2.yaml").read_bytes()
+
+    # 実際に扱うV2とV3の橋渡しだけを登録し、メタと行をまとめて変換する。
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(
@@ -98,6 +104,8 @@ def sample_versioned_rows(directory: Path):
         metadata_model=ReportMetadata,
         model_tags={Reading: "reading"},
     )
+
+    # 入力のV2を現在モデルで編集し、現在版と旧版の出力をそれぞれ別名で作る。
     document = repository.load_document("v2.yaml")
     assert document == RowsDocument(ReportMetadata(version=3, title="Sample"), [Reading(name="A", value=1)])
     repository.save_document("v3.yaml", document)

@@ -40,6 +40,7 @@ def assemble_presets(
 ) -> Presets:
     """ 解析で使う値の出所を、一か所で明示する。
     """
+    # 保存モデルの階層を処理側へ渡さず、各値の出所をここ一か所で対応付ける。
     return Presets(
         signal=signal,
         threshold=settings.threshold,
@@ -71,12 +72,16 @@ class AnalysisFiles:
         self._layout = layout or Layout()
         self._guard = commit_guard
         self._read_only = read_only
+
+        # ここでは8種類の読書き担当を構成するだけで、ファイルは開かない。配列の圧縮はSerializerへ渡す。
         options = ArrayDumpOptions(compression="deflate" if self._layout.compress_signal else "none")
         self._signal = BinaryRepository(
             base_directory=directory,
             serializers_by_extension={".npz": NpzArraySerializer(dump_options=options)},
             commit_guard=commit_guard,
         )
+
+        # 設定だけは旧版互換を持たせる。他のファイルの版と一括りにして判定しない。
         self._settings = VersionedObjectRepository.for_model(
             repository=ObjectRepository(model=dict, base_directory=directory, commit_guard=commit_guard),
             converter=VersionConverter(current_version=1, upcasts={0: upcast_settings}, downcasts={1: downcast_settings}),
@@ -97,6 +102,7 @@ class AnalysisFiles:
     def load(self) -> Presets:
         """ ファイルごとの形式と版を解消し、解析用の値へ対応付ける。
         """
+        # 各ファイルを復元してからPresetsへ集める。解析処理自身はファイル名を知らなくてよい。
         return assemble_presets(
             signal=self._signal.load(self._layout.signal),
             settings=self._settings.load(self._layout.settings),
@@ -114,11 +120,15 @@ class AnalysisFiles:
 
     def save_settings(self, presets: Presets, *, overwrite: bool = False):
         self._writable()
+
+        # Presetsの同名項目から設定モデルだけを抽出し、そのファイルの出力版へ変換して保存する。
         model = Settings.model_validate(presets, from_attributes=True)
         self._settings.save(self._layout.settings, model, overwrite=overwrite)
 
     def save_structure(self, presets: Presets, *, overwrite: bool = False):
         self._writable()
+
+        # 構造に属する同名項目だけを取り出す。全Presetsを一つのファイルへdumpしない。
         self._structure.save(
             self._layout.structure,
             Structure.model_validate(presets, from_attributes=True),
@@ -131,6 +141,8 @@ class AnalysisFiles:
 
     def save_calibration(self, presets: Presets, *, overwrite: bool = False):
         self._writable()
+
+        # 補正用の値だけを保存モデルへ対応付け、設定・構造の更新と分けて保存する。
         self._calibration.save(
             self._layout.calibration,
             Calibration.model_validate(presets, from_attributes=True),
@@ -153,9 +165,13 @@ class AnalysisFiles:
         """ 初回だけ一式を揃える。呼出側が編集権を保持し、失敗時も同じ権利で後始末する。
         """
         self._writable()
+
+        # 初回保存で既存ファイルを壊さないよう、書き始める前に全保存先の不在を確認する。
         targets = [self._directory / name for name in self._layout.files]
         if any(path.exists() or path.is_symlink() for path in targets):
             raise FileExistsError("初回保存先に既存データがあります")
+
+        # ファイルと保存操作の対応を一覧化する。通常の更新は上の対象別メソッドを直接呼ぶ。
         steps: tuple[tuple[str, Callable[[], None]], ...] = (
             (self._layout.signal, lambda: self.save_signal(presets.signal)),
             (self._layout.settings, lambda: self.save_settings(presets)),
@@ -171,6 +187,8 @@ class AnalysisFiles:
             for name, save in steps:
                 attempted.append(self._directory / name)
                 save()
+
+        # 途中失敗では今回試した保存先だけを逆順に片付ける。呼出元が保持する同じ権利で削除する。
         except BaseException as error:
             failures: list[Exception] = []
             for path in reversed(attempted):
@@ -181,6 +199,8 @@ class AnalysisFiles:
                         path.unlink(missing_ok=True)
                 except Exception as cleanup_error:
                     failures.append(cleanup_error)
+
+            # 後始末の失敗で本来の保存エラーを隠さず、両方をまとめて呼出元へ通知する。
             if failures:
                 raise BaseExceptionGroup("初回保存と後始末に失敗しました", [error, *failures]) from None
             raise

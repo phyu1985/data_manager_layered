@@ -28,6 +28,7 @@ class Meta(BaseModel):
 def read_header(stream: BinaryIO) -> WaveformHeader:
     """ 架空の4byte長＋JSONヘッダから、正式に定めた境界を返す例。
     """
+    # 先頭4byteの長さに従ってヘッダだけを読み、バイナリ本体の開始位置を確定する。
     length = int.from_bytes(stream.read(4), "little")
     header = json.loads(stream.read(length).decode("utf-8"))
     return WaveformHeader(values=header, data_offset=4 + length)
@@ -79,6 +80,8 @@ def sample_array_compression(directory: Path):
     directory.mkdir(parents=True)
     array = np.zeros((4096, 8), dtype=np.float32)
     array[0, 0] = 1.5
+
+    # 保存設定だけを切り替える。読取時はNPZ自身の圧縮情報を使い、設定を合わせ直さない。
     plain = NpzArraySerializer(dump_options=ArrayDumpOptions(compression="none"))
     compressed = NpzArraySerializer(dump_options=ArrayDumpOptions(compression="deflate", compression_level=9))
     raw = plain.dumps(array)
@@ -90,9 +93,13 @@ def sample_array_compression(directory: Path):
         assert archive.getinfo("data.npy").compress_type == ZIP_STORED
     with ZipFile(BytesIO(packed)) as archive:
         assert archive.getinfo("data.npy").compress_type == ZIP_DEFLATED
+
+    # バイト列の変換が確認できたらBinaryRepositoryへ接続し、ファイルI/Oと排他を任せる。
     repository = BinaryRepository(base_directory=directory, serializers_by_extension={".npz": compressed})
     repository.save("signal.npz", array)
     np.testing.assert_array_equal(repository.load("signal.npz"), array)
+
+    # 任意オブジェクトを含む配列は拒否する。pickleなどへ暗黙に切り替えない。
     try:
         compressed.dumps(np.array([object()], dtype=object))
     except SerializationError:
@@ -118,6 +125,8 @@ def sample_versioned_waveforms(directory: Path):
     source_bytes = legacy.dumps(original)
     source.write_bytes(source_bytes)
     np.testing.assert_array_equal(legacy.loads(source_bytes)["data"], data)
+
+    # 拡張子でV0バイナリとV1 HDF5を選ぶ。ヘッダの意味の変更は後段のcastへ任せる。
     raw = BinaryRepository[dict[str, Any]](
         base_directory=directory,
         serializers_by_extension={
@@ -125,6 +134,8 @@ def sample_versioned_waveforms(directory: Path):
             ".h5": Hdf5WaveformSerializer(),
         },
     )
+
+    # メタだけを現在型へ変換する経路を登録し、大きな波形配列をJSONへ変換しない。
     converter = VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast})
     repository = VersionedWaveformRepository(
         repository=raw,
@@ -182,6 +193,7 @@ def sample_versioned_waveforms(directory: Path):
 def sample_hdf5_compression():
     """ 圧縮の有無、空配列、バイト順を、追加の保存ファイルなしで確認する。
     """
+    # 圧縮あり・なしで同じ配列を往復し、保存サイズだけが変わることを比較する。
     plain = Hdf5WaveformSerializer(dump_options=Hdf5DumpOptions(compression="none"))
     compressed = Hdf5WaveformSerializer()
     array = np.zeros((4096, 4, 2), dtype=np.float32)
@@ -191,6 +203,8 @@ def sample_hdf5_compression():
     assert len(packed) < len(raw)
     np.testing.assert_array_equal(plain.loads(packed)["data"], array)
     np.testing.assert_array_equal(compressed.loads(raw)["data"], array)
+
+    # 空配列とスカラーでもshape・dtype・編集可能性を維持することを確認する。
     for data in (np.zeros((0, 2, 2), dtype=np.int16), np.array(4, dtype=">i2")):
         restored = compressed.loads(compressed.dumps({**value, "data": data}))
         assert restored["data"].shape == data.shape and restored["data"].dtype == data.dtype
@@ -201,6 +215,8 @@ def sample_binary_options(directory: Path):
     """ 符号・バイト順・空配列を確認し、入力の暗黙変換を避ける。
     """
     directory.mkdir(parents=True)
+
+    # 符号とバイト順の組合せを変えて往復する。値が同じでもバイナリの解釈を暗黙には決めない。
     for signed, dtype in ((True, np.int16), (False, np.uint16)):
         for endianness in ("little", "big"):
             array = np.array([0, 1, 2, 3], dtype=dtype).reshape(1, 2, 2)
@@ -234,6 +250,7 @@ def sample_injected_encryption(directory: Path):
     def decrypt(stream: BinaryIO) -> BinaryIO:
         return BytesIO(transform(stream.read()))
 
+    # XORはハンドラの接続を確かめる架空例。実運用では既存の正式な暗号・復号処理を注入する。
     options = WaveformOptions(
         header_reader=read_header,
         header_writer=write_header,
@@ -245,6 +262,8 @@ def sample_injected_encryption(directory: Path):
         data=np.arange(4, dtype=np.int16).reshape(1, 2, 2),
     )
     repository = WaveformRepository(base_directory=directory, options=options)
+
+    # 保存・全読込・先頭サンプル読取で、注入した処理と配列の復元が共通に働くことを確認する。
     repository.save("encrypted.shn", value)
     np.testing.assert_array_equal(repository.load("encrypted.shn").data, value.data)
     np.testing.assert_array_equal(repository.peek("encrypted.shn"), value.data)

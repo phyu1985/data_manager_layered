@@ -18,6 +18,8 @@ class Reading(BaseModel):
 
 def run(directory: Path):
     directory.mkdir(parents=True, exist_ok=False)
+
+    # CSVとブロックで共通のヘッダ宣言を使う。本文の空白区切りとメタの区切りは別に指定する。
     csv = CsvSerializer(
         options=CsvOptions(delimiter=" "),
         metadata=CsvKeyValueHeaderOptions.until_marker("[data]").as_text(multiple=True),
@@ -38,6 +40,8 @@ def run(directory: Path):
         'version: 1    device: A001\n[data]\nname    value\nA    1.25\n',
         encoding="utf-8",
     )
+
+    # まずCSVからメタ付き文書を作り、同じメタと行を別の物理形式へ渡す。
     document = repository.load_document("source.csv")
     assert document.metadata == {"version": "1", "device": "A001"}
     assert document.rows == [Reading(name="A", value=1.25)]

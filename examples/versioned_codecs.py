@@ -42,6 +42,8 @@ def sample_object(directory: Path):
         upcasts={0: lambda value: {"value": value["old_value"]}},
         downcasts={1: lambda value: {"old_value": value["value"]}},
     )
+
+    # codecは現在モデルとdictの対応だけを持つ。旧キーの変換はconverterで先に済ませる。
     codec = ObjectModelCodec(model=Reading, version_field="version", current_version=1)
     repository = VersionedObjectRepository(
         repository=raw,
@@ -57,6 +59,7 @@ def sample_object(directory: Path):
     assert repository.load("export.json") == value
     assert (directory / "source.json").read_bytes() == original
 
+    # for_modelでも同じcodecを自動構成できる。独自の組立てが不要ならこちらを入口にする。
     configured = VersionedObjectRepository.for_model(
         repository=raw,
         converter=converter,
@@ -107,6 +110,8 @@ def sample_rows(directory: Path):
     )
     original = (directory / "source.jsonl").read_bytes()
     converter = VersionConverter(current_version=1, upcasts={0: upcast_rows}, downcasts={1: downcast_rows})
+
+    # 行の登録表を一つ作り、復元する型とJSONLへ書く固定名を揃える。
     tags: dict[type[Reading | Note], str] = {Reading: "reading", Note: "note"}
     codec = RowsModelCodec(
         metadata_model=Metadata,
@@ -121,6 +126,8 @@ def sample_rows(directory: Path):
         codec=codec,
         version_fields={0: "config"},
     )
+
+    # 行の判別子とメタをupcastした後でモデルへ戻す。codecへ旧版の値を直接渡さない。
     document = repository.load_document("source.jsonl")
     assert document == RowsDocument(Metadata(version=1, source="A001"), [Reading(value=8), Note(text="checked")])
     repository.save_document("current.jsonl", document)
@@ -168,6 +175,7 @@ def encode_document(value: RowsDocument[FormatMetadata, Reading]) -> dict[str, A
 def sample_custom_readers(directory: Path):
     """ 同じ読取関数をObject直下とRowsのメタへ適用し、版キーなしのV2を扱う。
     """
+    # 扱うのはV2だけなのでV0・V1の架空castは作らない。版の位置だけを読取関数へ任せる。
     converter = VersionConverter(current_version=2, upcasts={}, downcasts={})
     raw_object = ObjectRepository(model=dict, base_directory=directory)
     objects = VersionedObjectRepository(
@@ -184,6 +192,7 @@ def sample_custom_readers(directory: Path):
     assert raw_object.load("custom.json") == {"format": 2, "value": 11}
     assert objects.for_version(None).load("custom.json") == Reading(value=11)
 
+    # 独自文書の組立てはRowsFunctionCodecへ接続し、Repositoryへモデル変換の分岐を増やさない。
     rows = VersionedRowsRepository(
         repository=RowsRepository(model=dict, base_directory=directory),
         converter=converter,
@@ -210,6 +219,8 @@ def sample_invalid_configuration(directory: Path):
     converter = VersionConverter(current_version=1, upcasts={}, downcasts={})
     raw = ObjectRepository(model=dict, base_directory=directory)
     codec = ObjectModelCodec(model=Reading, version_field="version", current_version=1)
+
+    # 矛盾した構成を意図的に渡し、保存を始める前に拒否することを確認する。
     for create in (
         lambda: VersionedObjectRepository(
             repository=raw,

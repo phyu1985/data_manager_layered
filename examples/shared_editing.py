@@ -15,6 +15,8 @@ def run(root: Path):
     Storage.select(root)
     assert Storage.select(root / "datasets").root == root.resolve()
     directory = root / "datasets" / "sample01"
+
+    # 同じフォルダを開く二つの窓口と、別フォルダ用の窓口で編集権の範囲を比較する。
     first = AnalysisWorkspace(directory)
     second = AnalysisWorkspace(directory)
     other = AnalysisWorkspace(root / "datasets" / "sample02")
@@ -22,6 +24,7 @@ def run(root: Path):
         AnalysisPresets(threshold=10, gain=1, measurements=[Measurement(measurement_id="a", value=20)]),
     )
 
+    # 外側のwithで先行側の編集権を保ち、通常の二重編集が拒否される状態を作る。
     with first.edit() as old:
         old.threshold = 99
         # 別の解析フォルダは、最初の編集が続いていても処理できる。
@@ -31,6 +34,8 @@ def run(root: Path):
                 raise AssertionError("通常編集の重複を許可してしまいました")
         except EditConflictError:
             pass
+
+        # 明示的に所有者を切り替えて保存する。先行側のメモリ上の値が残っていても、保存権は失効する。
         with second.edit(force=True) as current:
             current.threshold = 15
             second.save_settings(current, overwrite=True)
@@ -40,6 +45,7 @@ def run(root: Path):
             except EditRevokedError:
                 print("強制引継ぎ後の旧セッションからの保存を拒否しました")
 
+    # 両方の編集を閉じた後、新しい所有者の保存結果と管理ファイルの後始末を確認する。
     assert second.load().threshold == 15
     assert not list(root.rglob("*.lock"))
     assert not list(root.rglob(".data_manager_locks"))

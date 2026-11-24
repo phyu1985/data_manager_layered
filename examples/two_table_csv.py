@@ -46,6 +46,7 @@ class TablesDocument(BaseModel):
 def sample_aa(directory: Path):
     """ AAの三つの先頭メタと、下段直前のnumberをまとめて読む。
     """
+    # 上下のメタ宣言を分け、各表の件数を照合する。統合したmetadataとupper/lowerへ復元する。
     serializer = TwoTableCsvSerializer(
         upper_header=CsvHeaderOptions(
             fields=(
@@ -69,6 +70,7 @@ def sample_aa(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # 二表を一つの文書として読み、元ファイルを変更せず再出力・再読する。
     document = FileService(repository=source, path="AA.csv").load()
     assert document.metadata == {"version": 0, "count": 2, "max_index": 4, "number": 5}
     assert document.upper[0] == UpperRow(id=1, name="taro", value=3)
@@ -83,6 +85,7 @@ def sample_aa(directory: Path):
 def sample_aaa(directory: Path):
     """ AAAの両段で余分な末尾空セルを許容し、二つのモデルへ復元する。
     """
+    # 上下それぞれの本文設定で、末尾delimiterによる余分な空セルだけを許容する。
     serializer = TwoTableCsvSerializer(
         upper_header=CsvHeaderOptions(
             fields=(
@@ -113,6 +116,7 @@ def sample_aaa(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # 二表を一つの文書として読み、元ファイルを変更せず再出力・再読する。
     document = FileService(repository=source, path="AAA.csv").load()
     assert document.metadata == {"version": 0, "count": 2, "number": 5}
     assert document.upper[1] == UpperRow(id=2, name="jiro", value=4)

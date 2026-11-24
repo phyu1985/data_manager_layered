@@ -21,6 +21,7 @@ class Reading(BaseModel):
 def sample_i() -> RowsDocument[dict[str, object], Reading]:
     """ 本文の空白区切りと、versionのコロン区切りを分けて指定する。
     """
+    # 本文は空白区切り、先頭のメタはコロン区切り。同じ区切り文字だと推測させずに設定する。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=" ", column_prefix="# "),
         metadata=CsvKeyValueHeaderOptions.fixed_rows(1).as_text(),
@@ -39,6 +40,7 @@ def sample_i() -> RowsDocument[dict[str, object], Reading]:
 def sample_ii() -> RowsDocument[dict[str, object], Reading]:
     """ #付きのメタも、一項目一行として読む。
     """
+    # メタ行の#はas_textのprefixへ指定する。本文の列名につく#とは役割を分ける。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=" ", column_prefix="# "),
         metadata=CsvKeyValueHeaderOptions.fixed_rows(1).as_text(prefix="# "),
@@ -57,6 +59,7 @@ def sample_ii() -> RowsDocument[dict[str, object], Reading]:
 def sample_iii() -> RowsDocument[dict[str, object], Reading]:
     """ #付きの説明を飛ばし、指定した列名行から本文を読む。
     """
+    # コメント行数は数えず、header_lineに合う列名まで進める。末尾の付記は列名へ含めない。
     serializer = CsvSerializer(
         options=CsvOptions(
             delimiter=" ",
@@ -79,6 +82,7 @@ def sample_iii() -> RowsDocument[dict[str, object], Reading]:
 def sample_iii_1() -> RowsDocument[dict[str, object], Reading]:
     """ 説明の後に、空白・コロンで書かれたメタと本文を読む。
     """
+    # 先頭説明を飛ばし、宣言した二項目のメタを取ってから#付き列名と本文を読む。
     serializer = CsvSerializer(
         options=CsvOptions(
             delimiter=" ",
@@ -107,6 +111,7 @@ def sample_iii_1() -> RowsDocument[dict[str, object], Reading]:
 def sample_iiii() -> RowsDocument[dict[str, object], Reading]:
     """ 説明中から宣言したversionとsaved_atだけをmetaへ収録する。
     """
+    # 説明文から値を集める規則は専用Serializerへ閉じ、通常のCSV設定へ追加しない。
     serializer = SampleCommentCsvSerializer(required_metadata=("version", "saved_at"))
     repository = RowsRepository(
         model=Reading,
@@ -122,6 +127,7 @@ def sample_iiii() -> RowsDocument[dict[str, object], Reading]:
 def sample_i5() -> RowsDocument[dict[str, object], Reading]:
     """ 専用SerializerがMade by行をuser・updated_atへ読み替える。
     """
+    # Made by行の名前・日付をuserとupdated_atへ移す。表の読取は内部のCsvSerializerへ任せる。
     serializer = SampleCommentCsvSerializer(
         required_metadata=("version", "saved_at", "user", "updated_at"),
     )

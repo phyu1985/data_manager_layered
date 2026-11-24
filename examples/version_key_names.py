@@ -46,6 +46,7 @@ def downcast_config(document: dict[str, Any]) -> dict[str, Any]:
 def create_repository(directory: Path) -> VersionedRowsRepository[Config, Reading]:
     """ 旧ファイルの文法、内部の版、保存時の版キー、現在モデルを接続する。
     """
+    # config 0という書式はヘッダへ指定する。内部のcastは引き続きversionを使う。
     legacy = BlockRowsSerializer(
         options=BlockRowsOptions(
             rows=(BlockRow.root("time", "value"),),
@@ -68,6 +69,8 @@ def create_repository(directory: Path) -> VersionedRowsRepository[Config, Readin
         upcasts={0: upcast_config},
         downcasts={1: downcast_config},
     )
+
+    # version_fieldsでファイル上の版キーだけを切り替え、現在のConfigへ旧名を追加しない。
     return VersionedRowsRepository.for_models(
         repository=raw,
         converter=converter,
@@ -86,6 +89,7 @@ def sample_version_key_names(directory: Path):
     original = source.read_bytes()
     repository = create_repository(directory)
 
+    # V0のconfigを読んで現在モデルへ復元し、V1とV0それぞれの別名ファイルへ出力する。
     document = repository.load_document('source_v0.blocks', metadata_model=Config)
     assert document.metadata == Config(version=1, threshold=2.5)
     assert document.rows == [Reading(time=0, value=1.2)]
@@ -98,6 +102,8 @@ def sample_version_key_names(directory: Path):
     assert source.read_bytes() == original
 
     header = json.loads((directory / "current_v1.jsonl").read_text(encoding="utf-8").splitlines()[0])
+
+    # 出力のヘッダ表記まで確認する。版番号だけ合っていても、旧書式が変われば互換にならない。
     exported = (directory / "export_v0.blocks").read_text(encoding="utf-8").splitlines()
     assert header["metadata"] == {"version": 1, "threshold": 2.5}
     assert header["__meta__"]["models"] == ["reading"]

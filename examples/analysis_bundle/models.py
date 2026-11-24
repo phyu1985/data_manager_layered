@@ -44,6 +44,8 @@ class History(BaseModel):
 
 class Presets(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    # 配列、設定、構造、補正の値を処理用に集める。個々の保存先はこのモデルへ持ち込まない。
     signal: ArrayValue
     threshold: float
     gain: float
@@ -77,6 +79,7 @@ class Layout:
     def __post_init__(self):
         """ コピーして拡張する場合も、保存先外や重複した配置を使わない。
         """
+        # 保存先外への参照と、二種類のデータが同じファイル名を使う配置を生成時に拒否する。
         paths = [Path(name) for name in self.files]
         if any(path.is_absolute() or ".." in path.parts or path == Path(".") for path in paths):
             raise ValueError("保存先内の相対ファイル名を指定してください")

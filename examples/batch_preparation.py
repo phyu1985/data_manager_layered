@@ -16,6 +16,7 @@ from UseCase.batch_preparation import BatchPreparationUseCase
 def create_sample(directory: Path) -> ApplicationSettings:
     """ 作成済みの設定と未加工の入力を用意する。実データは使わない。
     """
+    # 新規のサンプル領域に、加工可・不正な倍率・後で条件変更・初めから対象外の四対象を作る。
     directory.mkdir(parents=True, exist_ok=False)
     Storage.select(directory)
     datasets = directory / "datasets"
@@ -47,6 +48,8 @@ def sample(directory: Path):
     """
     settings = create_sample(directory)
     directories = [settings.datasets_directory / name for name in ("ready", "invalid", "changed", "excluded")]
+
+    # 一覧画面の寿命で一つのUseCaseを保持する。内部のFilesも対象の切替えでは作り直さない。
     batch = BatchPreparationUseCase(settings)
 
     batch.load(directories)
@@ -54,16 +57,19 @@ def sample(directory: Path):
     batch.select(lambda session: session.measurements is None and session.settings.generate_output)
     print("選択済み:", [target.name for target in batch.selected])
 
+    # 一覧表示後に別操作が設定を変更した状況を作る。処理前の再読で選択条件の変化を検出する。
     files = PreparationFiles(settings.datasets_directory)
     with Storage.discover(directories[2]).edit(directories[2]) as editing:
         changed = files.load(directories[2], default_settings=settings.default_settings)
         changed.settings.generate_output = False
         files.save(changed, commit_guard=editing.commit_guard)
 
+    # 一対象ずつ処理して結果を受け取る。失敗・スキップがあっても、次の対象へ進める。
     for target in batch.selected:
         result = batch.process(target)
         print(target.name, result.status, result.saved_files, result.reason or "")
 
+    # 保存した対象だけに結果ファイルができ、失敗・対象外のデータには作らないことを確認する。
     assert [result.status for result in batch.results] == ["processed", "failed", "skipped"]
     assert batch.results[0].saved_files == ("measurements.jsonl",)
     assert len(batch.sessions) == 4
@@ -71,6 +77,8 @@ def sample(directory: Path):
         assert not (settings.datasets_directory / name / "measurements.jsonl").exists()
 
     batch.load(directories)
+
+    # 再読後のSessionで保存内容を確認する。一覧の再読では前の選択・進捗を引き継がない。
     ready = next(session for session in batch.sessions if session.directory.name == "ready")
     assert ready.measurements is not None
     assert [row.value for row in ready.measurements] == [0, 12, 30]

@@ -21,6 +21,7 @@ from View.session_flow import run
 def check_login(settings: ApplicationSettings, password: SecretStr):
     """ 認証の拒否、ログイン中の競合、解放後と例外後の再ログインを確認する。
     """
+    # 別の画面・起動に相当する二つのUseCaseを用意し、認証とログイン中の排他を分けて確認する。
     first = LoginUseCase(settings)
     second = LoginUseCase(settings)
     try:
@@ -30,6 +31,7 @@ def check_login(settings: ApplicationSettings, password: SecretStr):
         print("誤ったパスワードでのログインを拒否しました")
 
     with first.open("yamada", password):
+        # 同じ利用者の重複ログインは拒否し、別の利用者は同時にログインできることを比べる。
         lock, = (settings.accounts_directory / "login_locks").glob("*.lock")
         print("ログイン中のロック:", lock.relative_to(settings.accounts_directory))
         try:
@@ -46,6 +48,8 @@ def check_login(settings: ApplicationSettings, password: SecretStr):
             assert session.user.user_id == "yamada"
             assert lock.exists()
             print("ログアウト後は同じ.lockファイルでログインできました")
+
+            # 作業中の例外でもログイン権が解放され、同じ利用者で再開できることを確認する。
             raise InterruptedError("実行例で意図的に中断")
     except InterruptedError:
         pass

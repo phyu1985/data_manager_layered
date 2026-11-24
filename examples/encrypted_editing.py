@@ -41,6 +41,7 @@ class Metadata(BaseModel):
 def sample_repositories(directory: Path):
     """ パスワードを各操作で渡す。同じSerializerで平文・暗号文を扱う。
     """
+    # 暗号化はRepositoryの構成で固定し、パスワードは操作ごとに渡す。モデルへ保存しない。
     objects = ObjectRepository(model=Settings, base_directory=directory, encrypted=True)
     value = Settings(threshold=2.5)
     for name in ("settings.json", "settings.yaml"):
@@ -52,6 +53,8 @@ def sample_repositories(directory: Path):
     for name in ("readings.jsonl", "readings.yaml"):
         rows.save_document(name, document, password=DEMO_PASSWORD)
         assert rows.load_document(name, password=DEMO_PASSWORD) == document
+
+    # CSVの追記は全件置換のappendを使う。暗号文の末尾へ平文を直接追加しない。
     csv_rows = RowsRepository(model=Reading, base_directory=directory, encrypted=True)
     csv_rows.save("readings.csv", document.rows, password=DEMO_PASSWORD)
     csv_rows.append("readings.csv", [Reading(name="B", value=2)], password=DEMO_PASSWORD)
@@ -72,6 +75,8 @@ def sample_versions(directory: Path):
     """ 版変換へパスワードを渡さず、raw Repositoryだけが暗号を処理する。
     """
     converter = VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast})
+
+    # raw側だけを暗号化対応にし、VersionedRepositoryには同じパスワードを中継させる。
     objects = VersionedObjectRepository.for_model(
         repository=ObjectRepository(model=dict, base_directory=directory, encrypted=True),
         converter=converter,
@@ -88,6 +93,8 @@ def sample_versions(directory: Path):
     )
     rows.save("versioned.jsonl", [Reading(name="C", value=3)], password=DEMO_PASSWORD)
     assert rows.load_document("versioned.jsonl", password=DEMO_PASSWORD).metadata == Metadata()
+
+    # 版付きの外部編集も現在モデルまで検証する。参照用のview_rowsは保存操作を持たない。
     with edit_rows(rows, "versioned.jsonl", password=DEMO_PASSWORD) as editor:
         raw = editor.path.read_bytes().replace(b'"C"', b'"D"')
         editor.path.write_bytes(raw)
@@ -106,8 +113,11 @@ def sample_external_editing(directory: Path):
     source = accounts / "user.csv"
     original = source.read_bytes()
 
+    # ここから外部編集の寿命。復号した一時CSVを用意し、with終了時に削除して権利を解放する。
     with AccountEditor.open(accounts, password=DEMO_PASSWORD, temporary_directory=directory) as editor:
         working_path = editor.path
+
+        # 重複IDを意図的に作り、検証エラーでも元の暗号文が更新されないことを確認する。
         editor.path.write_text("user_id,name,role\nyamada,山田 太郎,analyst\nyamada,山田 次郎,analyst\n", encoding="utf-8")
         try:
             editor.apply()
@@ -116,9 +126,12 @@ def sample_external_editing(directory: Path):
         else:
             raise AssertionError("重複IDを保存してはいけません")
 
+        # メモ帳の代わりに別プロセスでCSVを修正する。実エディタの起動や自動終了待ちの例ではない。
         edit_script = "from pathlib import Path; import sys; Path(sys.argv[1]).write_text('user_id,name,role\\nsato,佐藤 花子,reviewer\\n', encoding='utf-8')"
         process = editor.launch((sys.executable, "-c", edit_script))
         assert process.wait(timeout=30) == 0
+
+        # 検証済みの原文を再暗号化するため、改行を含むbytesを控えて保存後の内容と比較する。
         edited_content = editor.path.read_bytes()
         users = editor.apply()
         assert users[0].user_id == "sato"
@@ -135,12 +148,15 @@ def sample_rows_editing(directory: Path):
     csv_rows = RowsRepository(model=Reading, base_directory=directory, encrypted=True)
     source = directory / "readings.csv"
     original = source.read_bytes()
+
+    # 編集と読取専用参照を同じ原本から開く。参照用の一時ファイルは書込不可にする。
     with edit_rows(csv_rows, source.name, password=DEMO_PASSWORD) as editor:
         with view_rows(csv_rows, source.name, password=DEMO_PASSWORD) as viewer:
             view_path = viewer.path
             assert not (view_path.stat().st_mode & stat.S_IWUSR)
             assert view_path.read_bytes() != original
 
+        # 型に合わない値を入れ、検証に失敗したら同じ一時CSVで修正を続けられることを確認する。
         editor.path.write_bytes(b"name,value\nA,invalid\n")
         try:
             editor.apply()
@@ -155,6 +171,7 @@ def sample_rows_editing(directory: Path):
     assert not view_path.exists()
     assert csv_rows.load(source.name, password=DEMO_PASSWORD) == [Reading(name="B", value=4)]
 
+    # メタ付きYAMLでも同じ外部編集APIを使う。モデルのdumpではなく編集したコメント込みの原文を残す。
     yaml_rows = RowsRepository(model=Reading, metadata_model=Metadata, base_directory=directory, encrypted=True)
     with edit_rows(yaml_rows, "readings.yaml", password=DEMO_PASSWORD) as editor:
         raw = editor.path.read_bytes() + b"# editor comment\n"
@@ -170,6 +187,8 @@ def sample_text_editing(directory: Path):
     source = directory / "notes.txt"
     source.write_bytes(b"original\n")
     updated = "作業メモ\r\n"
+
+    # 通常テキストは指定した文字コードで検証し、BOMや改行を変えずに反映する。
     with edit_text(source, encoding="utf-8-sig") as editor:
         editor.path.write_bytes(updated.encode("utf-8-sig"))
         assert editor.apply() == updated
@@ -181,6 +200,8 @@ def sample_text_editing(directory: Path):
     assert not view_path.exists()
     with edit_text(source) as editor:
         editor.path.write_bytes(b"pending\n")
+
+        # 編集中に原本が外部更新された状況を作る。編集前の内容で新しい原本を上書きしない。
         source.write_bytes(b"changed elsewhere\n")
         try:
             editor.apply()

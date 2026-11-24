@@ -34,6 +34,7 @@ def run(output_directory: Path, *, include_excel: bool = False):
         },
     )
 
+    # 旧設定を現在の加工入力へ揃えて処理し、初回の設定・測定結果を解析フォルダへ保存する。
     analysis = AnalysisWorkspace(output_directory / "analysis")
     processing, retained_values = load_processing_presets(
         (output_directory / "legacy.json").resolve(),
@@ -41,6 +42,8 @@ def run(output_directory: Path, *, include_excel: bool = False):
     )
     presets = process_data(processing)
     analysis.save_initial(presets, retained_values=retained_values)
+
+    # 本体の保存後に集約先を更新する。外部反映だけ失敗した場合は、加工をやり直さず再反映する。
     external_updates = ExternalUpdater(
         analysis,
         targets={

@@ -84,6 +84,8 @@ def run(directory: Path):
     (directory / "source_v0.csv").write_bytes(source_bytes)
 
     converter = VersionConverter(current_version=1, upcasts={0: upcast}, downcasts={1: downcast})
+
+    # 旧CSVのメタ・#付き列名を宣言する。ここは物理書式で、キーの改名はcastの担当。
     legacy_csv = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#", strip_column_names=True),
         metadata=CsvHeaderOptions(
@@ -93,6 +95,8 @@ def run(directory: Path):
             ),
         ),
     )
+
+    # 現在版の書式は別に構成し、同じ拡張子でも保存する版のキーと列順を明示する。
     current_csv = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#"),
         metadata=CsvHeaderOptions(
@@ -127,6 +131,7 @@ def run(directory: Path):
         read_version=lambda metadata: int(metadata.get("version", 0)),
     )
 
+    # 旧版を現在メタ・現在行へ復元して編集し、現在版の保存先へ渡す。
     document = legacy.load_document('source_v0.csv', metadata_model=Metadata)
     assert document.metadata == Metadata(version=1, group_count=1)
     assert document.rows[0] == Reading(id=1, label="taro", reading=3)
@@ -136,6 +141,7 @@ def run(directory: Path):
     assert current.load_document('current_v1.csv', metadata_model=Metadata) == document
     current.save_document('current_v1.jsonl', document)
 
+    # 互換出力は保存版だけを変更する。既定構成と元の旧CSVは変更しない。
     old_output = legacy.for_version(0)
     old_output.save_document('export_v0.csv', document)
     assert old_output.load_document('export_v0.csv', metadata_model=Metadata) == document

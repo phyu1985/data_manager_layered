@@ -28,6 +28,7 @@ class Metadata(BaseModel):
 def sample_rows(directory: Path):
     """ 行一覧と文書を同じ名前で扱い、tupleもServiceから保存する。
     """
+    # 通常・版付きのload/saveを同じ形で使い、メタが必要な操作だけ文書APIへ切り替える。
     plain = RowsRepository(model=Reading, base_directory=directory)
     plain_file = FileService(repository=plain, path="plain.jsonl")
     rows = (Reading(value=1), Reading(value=2))
@@ -48,6 +49,8 @@ def sample_rows(directory: Path):
     document = RowsDocument(metadata=Metadata(version=1, label="keep"), rows=list(rows))
     versioned.save_document('versioned_document.jsonl', document)
     assert versioned.load_document('versioned_document.jsonl', metadata_model=Metadata) == document
+
+    # 旧RowsFileServiceでも文書を扱えることを確認する。新規コードの窓口を増やす例ではない。
     service = RowsFileService(repository=versioned, path="versioned_document.jsonl")
     assert service.load() == document.rows
     assert service.load_document(metadata_model=Metadata) == document
@@ -82,6 +85,7 @@ def sample_custom_codec(directory: Path):
             "rows": [row.model_dump() for row in document.rows],
         }
 
+    # 独自の現在文書はcodecで組み立てる。メタを省略した場合の必須値もこの境界で確認する。
     repository = VersionedRowsRepository(
         repository=RowsRepository(model=dict, base_directory=directory),
         converter=VersionConverter(current_version=1, upcasts={}, downcasts={}),
@@ -117,6 +121,8 @@ def sample_object(directory: Path):
             downcasts={1: lambda value: {"old_value": value["value"]}},
         ),
     )
+
+    # 通常・版付きともloadは構成した現在モデルを返す。版管理用の辞書を呼出元へ漏らさない。
     value = repository.load("old.json")
     assert value == Reading(value=7)
     FileService(repository=repository, path="new.json").save(value)
@@ -134,6 +140,7 @@ def sample_format_options(directory: Path):
     assert text.isascii()
     assert len(text.splitlines()) == 2
 
+    # メタなしJSONLは読取専用として明示する。この設定で保存できないことも確認する。
     external = JsonlSerializer(load_options=JSONLLoadOptions(metadata="absent"))
     assert external.loads('{"value": 1}\n', binding) == [{"value": 1}]
     try:
@@ -143,6 +150,7 @@ def sample_format_options(directory: Path):
     else:
         raise AssertionError("読取専用設定で保存してはいけません")
 
+    # YAML一覧の出力設定だけを渡し、入れ子の値を持つ行が往復できることを確かめる。
     yaml = YamlRowsSerializer(
         dump_options=YamlRowsDumpOptions(
             indent_mapping=4,
@@ -161,6 +169,8 @@ def sample_validation_errors():
     """ Object形式でも、Pydantic例外を原因に持つSerializationErrorを受け取る。
     """
     binding = ModelBinding(Reading)
+
+    # 形式ごとの検証失敗を確認し、元のモデル検証エラーが例外の原因として残ることを確かめる。
     for serializer, text in (
         (JsonSerializer(), '{"value": "invalid"}'),
         (YamlSerializer(), 'value: invalid'),

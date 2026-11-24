@@ -14,6 +14,7 @@ class Record(BaseModel):
 def sample_start_markers(directory: Path):
     """ 開始記号付きの複数件と、記号なしの0件を同じ設定で読み書きする。
     """
+    # #はレコード先頭の独立行として扱う。最後のレコードに閉じるマーカーを要求しない。
     serializer = BlockRowsSerializer(
         options=BlockRowsOptions(
             rows=(BlockRow.root("name", "value"),),
@@ -29,6 +30,8 @@ def sample_start_markers(directory: Path):
     assert repository.load("empty.txt") == []
     assert (directory / "empty.txt").read_text().strip() == "# name;value"
     (directory / "broken.txt").write_text("#name;value\n#\nA\n", encoding="utf-8")
+
+    # 開始マーカーがあっても列数の不正は拒否する。欠けた値を推測で補わないことを確認する。
     try:
         repository.load("broken.txt")
     except SerializationError:

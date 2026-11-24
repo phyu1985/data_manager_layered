@@ -31,10 +31,14 @@ def run(output_directory: Path):
     from DataManager.storage import Storage
     if Storage.find(output_directory) is None:
         Storage.initialize(output_directory)
+
+    # ファイル全体のメタと各行の値を一つのDocumentへまとめ、全形式へ同じ内容を渡す。
     document = RowsDocument(
         metadata=FileMetadata(version=4, device="A001"),
         rows=[Measurement(time=0, value=1.2), Measurement(time=1, value=1.5)],
     )
+
+    # CSVだけはメタ領域の終わり方を指定する。通常の固定行に加え、例外的な空行・マーカーも比較する。
     csv_formats = {
         "blank.csv": CsvKeyValueHeaderOptions.until_blank_line(),
         "marker.csv": CsvKeyValueHeaderOptions.until_marker('[data]'),
@@ -52,6 +56,8 @@ def run(output_directory: Path):
                 ".jsonl": JsonlSerializer(),
             },
         )
+
+        # メタ込みで保存・再読する。本文だけのloadではなくload_documentで全体を比較する。
         repository.save_document(filename, document)
         restored = repository.load_document(filename)
         assert restored == document

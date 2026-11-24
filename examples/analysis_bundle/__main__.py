@@ -14,6 +14,8 @@ def main():
     root = parser.parse_args().output
     root.mkdir(parents=True, exist_ok=False)
     storage = Storage.initialize(root)
+
+    # ファイル名・保存版・圧縮だけを配置として切り替える。同じPresetsの処理を複製しない。
     legacy = Layout(signal="raw.npz", settings="config.json", settings_version=0, compress_signal=False)
     current = Layout()
     presets = Presets(
@@ -31,9 +33,13 @@ def main():
         history=[],
     )
     source = root / "source_A"
+
+    # 旧配置の人工データを初回保存する。以降は決定版として読み取り、bytesを比較できるよう控える。
     with storage.edit(source) as session:
         AnalysisFiles(source, layout=legacy, commit_guard=session.commit_guard).save_initial(presets)
     before = {name: (source / name).read_bytes() for name in legacy.files}
+
+    # 旧版の意味はRepositoryで現在モデルへ揃え、Filesが一つの平坦なPresetsへ集める。
     reader = AnalysisFiles(source, layout=legacy, read_only=True)
     restored = reader.load()
     np.testing.assert_array_equal(restored.signal, presets.signal)
@@ -44,17 +50,22 @@ def main():
     else:
         raise AssertionError("旧フォルダへ保存してはいけません")
 
+    # 移行先へ初回の8ファイルを揃え、結果・履歴以外のファイルを比較用に控える。
     destination = root / "current"
     with storage.edit(destination) as session:
         files = AnalysisFiles(destination, layout=current, commit_guard=session.commit_guard)
         files.save_initial(restored)
         unchanged = {name: (destination / name).read_bytes() for name in current.files if name not in (current.results, current.history)}
         values = files.load()
+
+        # 解析で変わった結果と履歴だけを保存する。設定や配列まで毎回書き直さない。
         results = [Result(index=0, score=float(values.signal.max()) + values.threshold)]
         files.save_results(results, overwrite=True)
         files.save_history([History(run=1, label="checked")], overwrite=True)
         assert files.load().results == results
         assert all((destination / name).read_bytes() == raw for name, raw in unchanged.items())
+
+    # 編集期間が終わったら、旧データの不変・変更対象の限定・新配置の圧縮効果を確認する。
     assert all((source / name).read_bytes() == raw for name, raw in before.items())
     assert (destination / current.signal).stat().st_size < (source / legacy.signal).stat().st_size
     print("8-file analysis bundle:", root.resolve())

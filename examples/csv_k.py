@@ -28,6 +28,7 @@ class Metadata(BaseModel):
 def sample_k(output_directory: Path | None = None) -> RowsDocument[Metadata, Record]:
     """ 見出しを自動推測せず指定し、版と本文をそれぞれモデルへ復元する。
     """
+    # #Version0の#は書式、Versionはメタのキーとして宣言する。本文の列名は外から与える。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=" ", header=False, columns=("index", "value", "name")),
         metadata=CsvHeaderOptions(fields=(CsvHeaderField.compact("Version", prefix="#"),)),
@@ -38,6 +39,8 @@ def sample_k(output_directory: Path | None = None) -> RowsDocument[Metadata, Rec
         base_directory=Path(__file__).resolve().parent / "csv_data",
         serializers_by_extension={".csv": serializer},
     )
+
+    # キー名と値を確認してから再出力し、入力側と同じヘッダ書式で読み戻せることを確かめる。
     document = repository.load_document("k.csv")
     if output_directory is not None:
         output_directory.mkdir(parents=True, exist_ok=True)

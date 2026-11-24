@@ -12,6 +12,7 @@ SAMPLES = Path(__file__).resolve().parent / "csv_data"
 def sample_a(directory: Path):
     """ 連結したversion、コロン区切りのcount、#付きカンマ見出しを読む。
     """
+    # version0の連結はcompact、count:値はseparatedで宣言し、列名の#は本文設定で外す。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=",", column_prefix="#", strip_column_names=True),
         metadata=CsvHeaderOptions(
@@ -32,6 +33,7 @@ def sample_a(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # メタと本文を一つの文書として読み、元の入力を残して別の保存先へ出力する。
     document = source.load_document("a.csv")
     assert document.metadata == {"version": "0", "count": "1"}
     assert len(document.rows) == 2
@@ -45,6 +47,7 @@ def sample_a(directory: Path):
 def sample_b(directory: Path):
     """ 空白とコロンが混在するメタ、#付きセミコロン見出しを読む。
     """
+    # メタの区切りと本文のセミコロンを別に指定する。versionの連続空白もメタとして読む。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#"),
         metadata=CsvHeaderOptions(
@@ -65,6 +68,7 @@ def sample_b(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # メタと本文を一つの文書として読み、元の入力を残して別の保存先へ出力する。
     document = source.load_document("b.csv")
     assert document.metadata == {"version": "0", "count": "1"}
     assert len(document.rows) == 2
@@ -78,6 +82,7 @@ def sample_b(directory: Path):
 def sample_c(directory: Path):
     """ 先頭の説明コメントを飛ばし、通常の見出しを読む。
     """
+    # 先頭の説明コメントはメタ側で飛ばす。メタを読み終えた後の列名行には#を要求しない。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=";"),
         metadata=CsvHeaderOptions(
@@ -99,6 +104,7 @@ def sample_c(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # メタと本文を一つの文書として読み、元の入力を残して別の保存先へ出力する。
     document = source.load_document("c.csv")
     assert document.metadata == {"version": "0", "count": "1"}
     assert len(document.rows) == 2
@@ -112,6 +118,7 @@ def sample_c(directory: Path):
 def sample_d(directory: Path):
     """ 先頭の説明コメントと、列名行の#を別々に扱う。
     """
+    # 説明コメントと列名の#を別々に設定する。説明を飛ばす規則を列名全体へ適用しない。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#"),
         metadata=CsvHeaderOptions(
@@ -133,6 +140,7 @@ def sample_d(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # メタと本文を一つの文書として読み、元の入力を残して別の保存先へ出力する。
     document = source.load_document("d.csv")
     assert document.metadata == {"version": "0", "count": "1"}
     assert len(document.rows) == 2
@@ -146,6 +154,7 @@ def sample_d(directory: Path):
 def sample_e(directory: Path):
     """ 列名行がない本文へ、指定した3個の名前を付ける。
     """
+    # 本文に列名行がないためheader=Falseとし、columnsの順番で各セルへ名前を与える。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=";", header=False, columns=("id", "name", "value")),
         metadata=CsvHeaderOptions(
@@ -166,6 +175,7 @@ def sample_e(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # メタと本文を一つの文書として読み、元の入力を残して別の保存先へ出力する。
     document = source.load_document("e.csv")
     assert document.metadata == {"version": "0", "count": "1"}
     assert len(document.rows) == 2
@@ -179,6 +189,7 @@ def sample_e(directory: Path):
 def sample_f(directory: Path):
     """ 値だけのversionへキーを付け、列名なしの本文を読む。
     """
+    # 入力にはメタのキーもない。value_onlyで値にversionという名前を与える。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=";", header=False, columns=("id", "name", "value")),
         metadata=CsvHeaderOptions(
@@ -198,6 +209,7 @@ def sample_f(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # メタと本文を一つの文書として読み、元の入力を残して別の保存先へ出力する。
     document = source.load_document("f.csv")
     assert document.metadata == {"version": "0"}
     assert len(document.rows) == 2
@@ -212,6 +224,8 @@ def sample_g(directory: Path):
     """ 不足する見出しを6個の指定名で置き換え、本文を全列保持する。
     """
     columns = ("id", "name", "value", "extra_1", "extra_2", "extra_3")
+
+    # 入力の見出しは採用せず、本文6列すべてに明示した名前を対応付ける。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#", columns=columns),
         metadata=CsvHeaderOptions(
@@ -234,6 +248,7 @@ def sample_g(directory: Path):
         serializers_by_extension={".csv": serializer},
     )
 
+    # メタと本文を一つの文書として読み、元の入力を残して別の保存先へ出力する。
     document = source.load_document("g.csv")
     assert document.metadata == {"version": "0", "count": "1"}
     assert len(document.rows) == 2

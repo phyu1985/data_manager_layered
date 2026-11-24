@@ -21,6 +21,7 @@ class SavedSettings(BaseModel):
 def sample_object_repository(directory: Path):
     """ モデル内の維持項目をYAMLへ出力し、編集後も保持されることを確認する。
     """
+    # 通常Repositoryはモデル内のretained_valuesも保存する。末尾の配置だけをYAMLへ指定する。
     repository = ObjectRepository(
         model=SavedSettings,
         base_directory=directory,
@@ -34,6 +35,7 @@ def sample_object_repository(directory: Path):
     restored = repository.load("settings.yaml")
     assert restored.retained_values == retained
 
+    # 処理で使う設定だけを変え、0・False・Noneを含む維持項目が消えないことを確認する。
     restored.threshold = 15
     repository.save("settings.yaml", restored, overwrite=True)
     assert repository.load("settings.yaml") == restored
@@ -58,6 +60,8 @@ def sample_versioned_object_repository(directory: Path):
     )
     original = (directory / "source_v2.json").read_bytes()
     repository = create_settings_repository(directory)
+
+    # upcastが維持対象をretained_valuesへ分け、廃止したdraft_flagは現在版へ持ち込まない。
     document = repository.load("source_v2.json")
     assert document.retained_values == {"operator_note": "keep this note"}
     document.settings.threshold = 15
@@ -69,6 +73,7 @@ def sample_versioned_object_repository(directory: Path):
     assert repository.load("current_v4.yaml") == document
     assert "\n\nretained_values:" in (directory / "current_v4.yaml").read_text(encoding="utf-8")
 
+    # downcastで維持値を旧キーへ戻す。元ファイルのbytesも比較し、別名出力を確認する。
     repository.for_version(2).save("export_v2.yaml", document)
     legacy = raw.load("export_v2.yaml")
     assert legacy == {"version": 2, "threashold": 15.0, "operator_note": "keep this note"}

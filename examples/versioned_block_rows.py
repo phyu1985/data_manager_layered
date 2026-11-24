@@ -60,6 +60,7 @@ def downcast_reading(document: dict[str, Any]) -> dict[str, Any]:
 def sample_single_model(directory: Path):
     """ ver/deviceの旧ブロックを読み、JSONLと旧ブロックへ出し分ける。
     """
+    # V0のヘッダ名と複数行レコードの列を宣言し、V1モデルへの意味の変更はcastへ任せる。
     block = BlockRowsSerializer(
         options=BlockRowsOptions(
             rows=(BlockRow.root("time"), BlockRow.root("reading")),
@@ -71,6 +72,8 @@ def sample_single_model(directory: Path):
         base_directory=directory,
         serializers_by_extension={".blocks": block, ".jsonl": JsonlSerializer()},
     )
+
+    # 固定モデル名をcodecとJSONLへ接続し、rawがdictでもmodelsが保存されるようにする。
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_reading}, downcasts={1: downcast_reading}),
@@ -85,6 +88,8 @@ def sample_single_model(directory: Path):
     document = repository.load_document("source.blocks")
     assert document == RowsDocument(CaptureMetadata(version=1, instrument="A001"), [Reading(time=0, value=1.2)])
     repository.save_document('current.jsonl', document)
+
+    # V1だけのメタを旧名へ戻してV0に保存する。ブロックの宣言と出力キーを合わせる。
     legacy = repository.for_version(0)
     legacy.save_document('export.blocks', document)
     assert legacy.load_document('export.blocks', metadata_model=CaptureMetadata) == document
@@ -106,6 +111,8 @@ def sample_unversioned_block(directory: Path):
         ),
     )
     raw = RowsRepository(model=dict, base_directory=directory, serializers_by_extension={".blocks": block})
+
+    # V0の版キー省略をNoneで宣言する。読み込みは欠損をV0とし、出力にもキーを加えない。
     repository = VersionedRowsRepository.for_models(
         repository=raw,
         converter=VersionConverter(current_version=1, upcasts={0: upcast_reading}, downcasts={1: downcast_reading}),
@@ -161,6 +168,8 @@ def sample_mixed_models(directory: Path):
         base_directory=directory,
         serializers_by_extension={".blocks": block, ".jsonl": JsonlSerializer()},
     )
+
+    # 二種類の現在モデルと固定名を同じ登録表へまとめる。値の形から種類を推測しない。
     model_tags: dict[type[Reading | Note], str] = {Reading: "reading", Note: "note"}
     repository = VersionedRowsRepository.for_models(
         repository=raw,
@@ -179,6 +188,8 @@ def sample_mixed_models(directory: Path):
             ],
         ),
     )
+
+    # 旧ブロックから復元した型の混在を保ち、JSONLの行判別子とモデル名を確認する。
     document = repository.load_document("mixed_source.blocks")
     assert document.rows == [Reading(time=0, value=1.2), Note(time=1, text="checked")]
     repository.save_document("mixed_current.jsonl", document)

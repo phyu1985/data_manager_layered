@@ -18,6 +18,7 @@ class Record(BaseModel):
 
 
 def main():
+    # カンマ直後の引用符外の空白を読み飛ばし、数値・真偽値をRecordの型へ復元する。
     serializer = CsvSerializer(read_options=CsvOptions(skipinitialspace=True))
     repository = RowsRepository(
         model=Record,
