@@ -8,6 +8,7 @@ CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5�
 |---|---|---|
 | [workflow](../examples/workflow.py) | 加工・条件変更・外部反映・帳票の結果を再読して確認 | `python -m examples.workflow` |
 | [gui_examples](../View/gui_examples.py) | 解析の比較、一覧からの対象選択、管理情報の再反映 | `python -m View.gui_examples` |
+| [session_flow_gui](../View/session_flow_gui.py) | PySide6でログインを保持し、画面遷移・ログアウト前後で二重ログインを確認 | `python -m View.session_flow_gui` |
 | [analysis_session](../View/analysis_session.py) | PySide6の画面切替と編集権の維持 | `python -m View.analysis_session` |
 | [storage_locks](../examples/storage_locks.py) | Storage単体の初期設定・競合・清掃・移行 | `python -m examples.storage_locks` |
 | [shared_editing](../examples/shared_editing.py) | 編集権と強制引継ぎ | `python -m examples.shared_editing` |

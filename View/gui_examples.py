@@ -33,6 +33,7 @@ from UseCase.sample_preparation import block_sample_info, disable_sample_output,
 from UseCase.sample_analysis_session import prepare as prepare_analysis
 from UseCase.storage import EditRevokedError, find_storage_root
 from View.analysis_session import AnalysisWindow
+from View.session_flow_gui import SessionFlowWindow
 from View.storage_locks_gui import StorageLocksWindow
 
 _WORK_ERRORS = (OSError, ValueError, LockException, EditRevokedError)
@@ -305,7 +306,7 @@ class GroupPage(QWidget):
 
 
 class SampleWindow(QMainWindow):
-    """ 三つの結果画面と、独立した編集セッションの窓口をまとめる。
+    """ 処理結果と、編集・ログインの実行例を開く窓口をまとめる。
     """
 
     def __init__(self, directory: Path):
@@ -313,6 +314,7 @@ class SampleWindow(QMainWindow):
         self._directory = directory
         self._editor: AnalysisWindow | None = None
         self._storage_window: StorageLocksWindow | None = None
+        self._login_window: SessionFlowWindow | None = None
         self.setWindowTitle("DataManager 実行例")
         self.resize(1060, 620)
 
@@ -324,12 +326,15 @@ class SampleWindow(QMainWindow):
         open_editor.clicked.connect(self._open_editor)
         open_storage = QPushButton("Storageのガードと編集権を観察する")
         open_storage.clicked.connect(self._open_storage)
+        open_login = QPushButton("画面をまたぐログインと二重ログインを試す")
+        open_login.clicked.connect(self._open_login)
 
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.addWidget(tabs)
         layout.addWidget(open_editor)
         layout.addWidget(open_storage)
+        layout.addWidget(open_login)
         self.setCentralWidget(content)
 
     def _open_editor(self):
@@ -355,7 +360,20 @@ class SampleWindow(QMainWindow):
         self._storage_window.show()
         self._storage_window.activateWindow()
 
+    def _open_login(self):
+        # 架空のアカウントを用意するのは初回だけ。閉じるたびにログアウトするので同じ窓口を使える。
+        if self._login_window is None:
+            try:
+                self._login_window = SessionFlowWindow(self._directory / "login")
+            except _WORK_ERRORS as error:
+                self.statusBar().showMessage(str(error))
+                return
+        self._login_window.show()
+        self._login_window.activateWindow()
+
     def closeEvent(self, event: QCloseEvent):
+        if self._login_window is not None:
+            self._login_window.close()
         if self._storage_window is not None:
             self._storage_window.close()
         if self._editor is not None:

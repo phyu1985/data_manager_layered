@@ -27,7 +27,21 @@ python -m View.session_flow application.json datasets/sample01 yamada
 
 実際のSMB共有では、別端末からの同時取得、プロセス強制終了、回線断後の再取得を確認してください。共有との接続が切れた場合は作業を閉じ、接続が戻ってから再ログインします。
 
-## PySide6で画面を切り替える例
+## PySide6でログインと作業を続ける例
+
+```powershell
+python -m pip install -r requirements-gui.txt
+python -m View.session_flow_gui
+```
+
+1. 架空の利用者 `yamada` でログインし、前準備画面で「別の窓口で同じIDのログインを試す」を押します。独立した `LoginUseCase` が同じ利用者のロック取得を試し、`LoginConflictError` が表示されます。
+2. 「前準備を開始」から加工・解析の子画面を開きます。子画面で加工・解析して保存でき、同じIDのログインは引き続き拒否されます。
+3. 子画面を閉じ、前準備の作業を終了してから再試行します。編集権は返していますが、ログインは継続中なので再試行は拒否されます。
+4. 「ログアウト」して再試行すると成功します。画面に表示される固定名の `.lock` は残り、同じファイルのOSロックを取り直せます。
+
+親ウィンドウがログイン用と作業用の `ExitStack` を持ちます。スロット内の一時スタックで取得し、成功時に `pop_all()` で終了処理を親へ移します。子画面の `show()` が戻っても両方を保持し、ログアウトとウィンドウ終了では編集権を先に、ログインロックを後に返します。[実行例のコード](../View/session_flow_gui.py)
+
+## PySide6で解析画面を切り替える例
 
 ```powershell
 python -m pip install -r requirements-gui.txt

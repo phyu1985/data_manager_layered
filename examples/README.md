@@ -10,6 +10,7 @@
 | 複数対象のSession・選択・逐次加工 | python -m examples.batch_preparation |
 | AppContext / Session / Files | python -m examples.application_sessions |
 | PySide6で解析比較・対象選択・反映待ちを確認 | `python -m View.gui_examples` |
+| PySide6の画面をまたぐログインと同一IDの競合 | `python -m View.session_flow_gui` |
 | PySide6の画面をまたぐ編集権 | `python -m View.analysis_session` |
 | 通常Repositoryの各形式 | python -m examples.formats |
 | メタ付き文書 | python -m examples.metadata |
@@ -29,6 +30,7 @@ python -m View.gui_examples
 - **解析結果の比較**では、しきい値を変えて、初回と再解析の超過件数・確認順を左右に見比べます。
 - **対象を選んで逐次加工**では、一覧で処理対象を選びます。「別の操作で changed の出力設定を無効にする」を押してから加工すると、成功・失敗・再読時のスキップが別々に表示されます。
 - **グループの保存と反映**では、データ保存後に管理infoだけが反映待ちになる場面と、再加工せず反映をやり直す場面を確認できます。
+- **画面をまたぐログイン**では、前準備画面と子画面で同じIDからの二重ログインを試し、ログアウト後に成功することを確認できます。
 - **画面をまたぐ編集セッション**では、別ウィンドウで解析と結果確認を行き来し、別の作業窓口で競合を試せます。
 - **Storageのガードと編集権**では、実ファイルの有無、ガードの取得記録、別窓口から試したときの例外を並べて確認できます。直接開く場合は `python -m examples.storage_locks --gui` を実行します。
 
