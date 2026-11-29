@@ -39,18 +39,23 @@ def check_login(settings: ApplicationSettings, password: SecretStr):
             assert session.user.role == "reviewer"
             print("別のユーザーでは同時にログインできました")
 
+    # ログアウト後にファイルが消え、次のログインで同じ名前のファイルができることを確認する。
+    assert not lock.exists()
+    print("ログアウト時に.lockファイルを削除しました")
     try:
         with second.open("yamada", password) as session:
             assert session.user.user_id == "yamada"
             assert lock.exists()
-            print("ログアウト後は同じ.lockファイルでログインできました")
+            print("再ログインで同じ名前の.lockファイルが作られました")
 
             # 作業中の例外でもログイン権が解放され、同じ利用者で再開できることを確認する。
             raise InterruptedError("実行例で意図的に中断")
     except InterruptedError:
         pass
+    assert not lock.exists()
     with first.open("yamada", password):
         print("例外による終了後も再ログインできました")
+    assert not lock.exists()
 
 
 def sample(directory: Path):

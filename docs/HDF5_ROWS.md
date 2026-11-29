@@ -1,8 +1,8 @@
 # HDF5の行一覧
 
-Hdf5RowsSerializerは同じキーを持つdictまたは単一種類のBaseModelの一覧を保存します。`.h5 / .hdf5`をRowsRepositoryで扱い、メタがあればload_document / save_documentを使います。追加依存はrequirements-hdf5.txtです。
+Hdf5RowsSerializerは同じキーを持つdictまたは単一種類のBaseModelの一覧を保存する。`.h5 / .hdf5`をRowsRepositoryで扱い、メタがあればload_document / save_documentを使う。追加依存はrequirements-hdf5.txtである。
 
-Hdf5DumpOptionsはcompression="gzip"、compression_level=1が既定です。圧縮しない場合はcompression="none"を指定します。波形HDF5も同じ設定を使います。
+Hdf5DumpOptionsはcompression="gzip"、compression_level=1が既定である。圧縮しない場合はcompression="none"を指定する。波形HDF5も同じ設定を使う。
 
 ## 保存構造
 
@@ -27,9 +27,9 @@ readings.h5
 | メタの単一値・単純な同型list | metadataのattrs。Noneはh5py.Empty |
 | 複雑なメタ | 項目ごとのJSON dataset |
 
-同じ列で子dict / listと単一値を混在させません。入れ子はJSONで往復できる値に限り、tuple・任意オブジェクト・非文字列キー・入れ子のNaN / Infは拒否します。
+同じ列で子dict / listと単一値を混在させない。入れ子はJSONで往復できる値に限り、tuple・任意オブジェクト・非文字列キー・入れ子のNaN / Infは拒否する。
 
-全行のキー集合は共通、列順は先頭行、行順は入力順です。空一覧・空dictの行も件数を保持します。整数はint64 / uint64で、範囲外やfloat混在による桁落ちは拒否します。列名・メタ名にもHDF5で使える文字列の制約があります。mixedモデルの直接保存は対象外です。
+全行のキー集合は共通、列順は先頭行、行順は入力順である。空一覧・空dictの行も件数を保持する。整数はint64 / uint64で、範囲外やfloat混在による桁落ちは拒否する。列名・メタ名にもHDF5で使える文字列の制約がある。mixedモデルの直接保存は対象外である。
 
 ## 範囲読み込みと更新
 
@@ -41,8 +41,8 @@ readings.h5
 | append(path, rows) | 全件読込後にファイルをアトミック置換 |
 | update_document(path, update) | 読込・変更・保存を同一ロックで行う |
 
-appendはdatasetの直接resizeではありません。全件分のメモリと一時ファイル容量が必要です。HDF5以外の形式やVersionedRowsRepositoryでは全体を読込・cast後に範囲選択するため、同じAPIでもメモリ削減効果は異なります。
+appendはdatasetの直接resizeではない。全件分のメモリと一時ファイル容量が必要である。HDF5以外の形式やVersionedRowsRepositoryでは全体を読込・cast後に範囲選択するため、同じAPIでもメモリ削減効果は異なる。
 
-encrypted=Trueの場合もファイル全体の復号が先に必要となり、直接範囲読取は使いません。[暗号化入出力](ENCRYPTION.md)を参照してください。
+encrypted=Trueの場合もファイル全体の復号が先に必要となり、直接範囲読取は使わない。[暗号化入出力](ENCRYPTION.md)を参照する。
 
-実行例：[hdf5_rows.py](../examples/hdf5_rows.py)。波形配列のHDF5は[別の保存構造](WAVEFORM_VERSIONS.md)です。
+実行例：[hdf5_rows.py](../examples/hdf5_rows.py)。波形配列のHDF5は[別の保存構造](WAVEFORM_VERSIONS.md)である。

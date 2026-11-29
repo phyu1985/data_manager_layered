@@ -23,6 +23,7 @@ py -3.12 -m venv .venv
 | 構成・責務・依存方向 | [設計](docs/ARCHITECTURE.md) → [全工程](docs/WORKFLOW.md) |
 | グループの編集権とinfo・進捗 | [グループの処理例](docs/BATCH_PREPARATION.md#データグループとinfo進捗) |
 | 複数対象を一覧から逐次加工 | [一括読込・選択・保存](docs/BATCH_PREPARATION.md) |
+| FilesとSessionの役割・保存の流れ | [FilesとSessionの設計メモ](docs/FILES_AND_SESSIONS.md) |
 | 画面間で状態を渡す | [AppContext・Session・Files](docs/APPLICATION_SESSIONS.md) |
 | 読込・保存・メタのAPI | [形式とRepository](docs/FORMATS.md)、[メタ情報](docs/METADATA.md) |
 | 旧版の読込・出力 | [codecと版変換](docs/VERSIONED_CODECS.md) |

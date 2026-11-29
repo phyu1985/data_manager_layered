@@ -1,6 +1,6 @@
 # 一覧から対象を選んで逐次加工する
 
-サンプルUseCaseは[BatchPreparationUseCase](../UseCase/batch_preparation.py)です。Filesは一つ、Sessionは対象フォルダごとに一つ保持し、選択・進捗はUseCaseで管理します。
+サンプルUseCaseは[BatchPreparationUseCase](../UseCase/batch_preparation.py)である。Filesは一つ、Sessionは対象フォルダごとに一つ保持し、選択・進捗はUseCaseで管理する。
 
 ```mermaid
 flowchart TD
@@ -36,19 +36,19 @@ for directory in batch.selected:
 | process(directory) | 一対象を再読・加工・保存し、結果を返す |
 | results | processed / skipped / failedと、保存ファイル名・理由 |
 
-画面は一対象の返却結果で進捗を更新し、次のprocessへ進めます。実GUIでは処理をワーカー等へ接続してください。このサンプルにGUIフレームワークや並列処理は含めていません。
+画面は一対象の返却結果で進捗を更新し、次のprocessへ進める。UseCaseはGUIフレームワークと並列処理に依存しない。長い処理を実画面へ組み込む場合は、ワーカー等への接続を利用側で行う。
 
 ## FilesとSessionの寿命
 
-PreparationFiles(root)をUseCaseの生成時に一度作り、load(target, default_settings=...)へ対象を渡します。Filesの内部にある基準フォルダを対象ごとに書き換えません。既存の一対象用load(default_settings=...)も維持しています。
+PreparationFiles(root)をUseCaseの生成時に一度作り、load(target, default_settings=...)へ対象を渡す。Filesの内部にある基準フォルダを対象ごとに書き換えない。既存の一対象用load(default_settings=...)も維持している。
 
-保存は同じFilesのsave(session, commit_guard=editing.commit_guard)を呼びます。読取Repositoryは共用し、変更ファイルの書込時だけ今回の編集権付きRepositoryを構成します。FilesやSession一覧を作り直す処理ではありません。構築時にcommit_guardを固定する従来方式との併用は拒否します。
+保存は同じFilesのsave(session, commit_guard=editing.commit_guard)を呼ぶ。読取Repositoryは共用し、変更ファイルの書込時だけ今回の編集権付きRepositoryを構成する。FilesやSession一覧を作り直す処理ではない。構築時にcommit_guardを固定する従来方式との併用は拒否する。
 
-一覧のSessionは読取スナップショットです。表示後に別端末が更新できるため、実処理時は対象だけの編集権を取得して再読します。条件が変わっていればskippedとし、加工しません。
+一覧のSessionは読取スナップショットである。表示後に別端末が更新できるため、実処理時は対象だけの編集権を取得して再読する。条件が変わっていればskippedとし、加工しない。
 
-Presetsへ必要な値を集め、計算成功後に独立した編集用Sessionへ反映します。保存成功後に、その値で一覧を更新します。保存失敗時の未保存編集は一覧へ戻しません。ただしファイル単位の保存なので、途中失敗後の実ファイルは再読して確認してください。
+Presetsへ必要な値を集め、計算成功後に独立した編集用Sessionへ反映する。保存成功後に、その値で一覧を更新する。保存失敗時の未保存編集は一覧へ戻さない。ただしファイル単位の保存なので、途中失敗後の実ファイルは再読して確認する。
 
-この方式は、一覧のSessionへ未保存の手編集をためない前提です。複数対象を画面で手編集して保持する場合は、その対象の編集権と未保存状態を別途管理する必要があります。
+この方式は、一覧のSessionへ未保存の手編集をためない前提である。複数対象を画面で手編集して保持する場合は、その対象の編集権と未保存状態を別途管理する必要がある。
 
 ## 実行する
 
@@ -56,7 +56,7 @@ Presetsへ必要な値を集め、計算成功後に独立した編集用Session
 python -m examples.batch_preparation outputs/batch-preparation
 ```
 
-[実行例](../examples/batch_preparation.py)は未作成の保存先に四対象を用意します。
+[実行例](../examples/batch_preparation.py)は未作成の保存先に四対象を用意する。
 
 | 対象 | 確認する動作 |
 |---|---|
@@ -65,12 +65,12 @@ python -m examples.batch_preparation outputs/batch-preparation
 | changed | 一括読込後に別操作で対象外へ変更。再読で検出しスキップ |
 | excluded | 初めから選択しない |
 
-処理後は同じUseCaseで再び一括読込し、保存された結果を確認します。未処理・失敗・対象外のフォルダへ加工結果を作らないことと、各対象の編集権が解放されることも確認します。
+処理後は同じUseCaseで再び一括読込し、保存された結果を確認する。未処理・失敗・対象外のフォルダへ加工結果を作らないことと、各対象の編集権が解放されることも確認する。
 
 
 ## データグループとinfo・進捗
 
-グループ全体を一人が扱う場合は[DataGroupUseCase](../UseCase/data_group.py)を入口にします。通常のBatchPreparationUseCaseは対象ごと、グループから渡された場合は同じ編集権を全対象で使います。
+グループ全体を一人が扱う場合は[DataGroupUseCase](../UseCase/data_group.py)を入口にする。通常のBatchPreparationUseCaseは対象ごと、グループから渡された場合は同じ編集権を全対象で使う。
 
 ```text
 共有保存先/
@@ -97,9 +97,9 @@ with DataGroupUseCase.open(group_directory, settings) as group:
         result = group.analyze(directory)
 ```
 
-settings.datasets_directoryへグループ内のdataを指定します。openのyieldまでにグループの編集権を取得し、呼出元のwith終了時に解放します。各対象の処理は権利を借りるため、一対象が終わっても解放しません。
+settings.datasets_directoryへグループ内のdataを指定する。openのyieldまでにグループの編集権を取得し、呼出元のwith終了時に解放する。各対象の処理は権利を借りるため、一対象が終わっても解放しない。
 
-処理順は、**進捗開始 → 加工・解析とデータ保存 → 保存済みデータの再読 → info反映 → 進捗完了**です。進捗開始を記録できなければ、データ処理を開始しません。
+処理順は、**進捗開始 → 加工・解析とデータ保存 → 保存済みデータの再読 → info反映 → 進捗完了**である。進捗開始を記録できなければ、データ処理を開始しない。
 
 | 結果 | 扱い |
 |---|---|
@@ -108,16 +108,20 @@ settings.datasets_directoryへグループ内のdataを指定します。openの
 | 加工・解析失敗 | status=failed、reasonに理由。既存infoは変更しない |
 | 完了時の進捗保存失敗 | management_errorで通知。既に保存したデータ・infoは巻き戻さない |
 
-画面の更新ボタンからgroup.refresh_info(directory)を呼ぶと、再加工せず保存済みデータを反映できます。info_pendingだった進捗だけを完了へ戻し、加工失敗を成功へ書き換えません。進捗ファイル自体が壊れている・保存できない場合は、その原因を直して確認が必要です。
+画面の更新ボタンからgroup.refresh_info(directory)を呼ぶと、再加工せず保存済みデータを反映できる。info_pendingだった進捗だけを完了へ戻し、加工失敗を成功へ書き換えない。進捗ファイル自体が壊れている・保存できない場合は、その原因を直して確認が必要である。
 
-[ManagementFiles](../DataManager/management_files.py)は一対象の集約値だけを置き換え、他対象と管理者メモを保持します。infoの対象別集約値は再生成でき、管理者メモは保持します。進捗は対象ごとの最新試行です。キーはdataからの相対パスで、移動後も同一対象として扱う実運用では安定したIDへ置き換えます。既存ExternalUpdaterはWorkspace専用なので、この例ではManagementFilesを直接接続しています。DB反映も同じ保存後の位置へ追加できます。
+[ManagementFiles](../DataManager/management_files.py)は一対象の集約値だけを置き換え、他対象と管理者メモを保持する。infoの対象別集約値は再生成でき、管理者メモは保持する。進捗は対象ごとの最新試行である。キーはdataからの相対パスで、移動後も同一対象として扱う実運用では安定したIDへ置き換える。既存ExternalUpdaterはWorkspace専用なので、この例ではManagementFilesを直接接続している。DB反映も同じ保存後の位置へ追加できる。
 
-**全クライアントが同じグループのopenを入口にする前提です。** Storage.edit自体には親子フォルダの自動的な競合判定を追加していません。旧来の一対象用Editorでグループ配下へ直接入る運用は混在させません。保存時のcommit_guardはグループの権利を確認し、現実装では書込先の子フォルダの権利も短時間取得します。
+**全クライアントが同じグループのopenを入口にする前提である。** Storage.edit自体には親子フォルダの自動的な競合判定を追加していない。旧来の一対象用Editorでグループ配下へ直接入る運用は混在させない。保存時のcommit_guardはグループの権利を確認し、現実装では書込先の子フォルダの権利も短時間取得する。
 
-実行例：[examples/data_group.py](../examples/data_group.py)。同一グループの二重編集拒否、別グループの同時利用、infoの反映失敗と再更新、解析後の反映を確認します。
+実行例：[examples/data_group.py](../examples/data_group.py)。同一グループの二重編集拒否、別グループの同時利用、infoの反映失敗と再更新、解析後の反映を確認する。
 
 ```powershell
 python -m examples.data_group outputs/data-group
 ```
 
-ファイル保存は一ファイル単位です。グループの編集権は複数ファイルのトランザクションではなく、強制終了後に進捗がrunningのまま残ることもあります。実SMB・Linux接続と実GUIは別途確認が必要です。
+ファイル保存は一ファイル単位である。グループの編集権は複数ファイルのトランザクションではなく、強制終了後に進捗がrunningのまま残ることもある。実SMB・Linux接続は別途確認が必要である。
+
+## PySide6で対象選択と再反映を確認する
+
+`python -m View.gui_examples` で、一覧からの対象選択とグループのinfo反映を操作できる。[画面の実装](../View/gui_examples.py)は既存UseCaseへ委譲し、対象の加工や管理情報の再反映を画面から確認するための架空例である。実運用の並列実行・共有切断復旧を保証するものではない。

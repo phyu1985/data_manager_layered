@@ -1,6 +1,6 @@
 # 構成と責務
 
-変更理由ごとに担当を分けます。ファイル形式を替えても計算を変えず、計算を替えても保存規則を重ね直さない構成です。
+変更理由ごとに担当を分ける。ファイル形式を替えても計算を変えず、計算を替えても保存規則を重ね直さない構成である。
 
 | レイヤ | 担当 | 依存先 |
 |---|---|---|
@@ -33,7 +33,7 @@ flowchart LR
 | Presets | 一回の加工・解析に必要な入力 |
 | Session | Filesから組み立て、作業中に保持する編集値 |
 
-dictモードのModelBindingは外側だけをコピーします。子モデル・list・配列の分離は処理入力を組み立てる場所で明示します。
+dictモードのModelBindingは外側だけをコピーする。子モデル・list・配列の分離は処理入力を組み立てる場所で明示する。
 
 ## 現行の二つの流れ
 
@@ -42,8 +42,8 @@ dictモードのModelBindingは外側だけをコピーします。子モデル�
 | main.py | AnalysisWorkspaceが編集権を管理。AnalysisFilesがSettingsとMeasurementをAnalysisDocument / Presetsへ対応付ける |
 | examples.application_sessions | AppContextが設定とSessionを保持。PreparationEditorが編集権、PreparationFilesが再読比較・差分保存を担当 |
 
-Session例は既存mainを置き換えず、画面間の受け渡しを検討するために追加したものです。
-どちらもDomainの計算結果をUseCaseが明示的に反映します。Filesへ解析アルゴリズム、AppContextへRepositoryやFilesを集めません。
+Session例は既存mainを置き換えず、画面間の受け渡しを検討するために追加したものである。
+どちらもDomainの計算結果をUseCaseが明示的に反映する。Filesへ解析アルゴリズム、AppContextへRepositoryやFilesを集めない。
 
-保存はファイル単位です。複数ファイルや外部DBを含む一括トランザクションはありません。
-[全工程](WORKFLOW.md)・[Session](APPLICATION_SESSIONS.md)・[拡張方針](EXTENDING.md)へ進んでください。
+保存はファイル単位である。複数ファイルや外部DBを含む一括トランザクションはない。
+[全工程](WORKFLOW.md)・[Session](APPLICATION_SESSIONS.md)・[拡張方針](EXTENDING.md)へ進む。

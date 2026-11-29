@@ -1,6 +1,6 @@
 # CSVの本文とヘッダ設定
 
-通常の表はCsvOptionsだけで扱います。メタがある場合だけ、項目が既知ならCsvHeaderOptions、項目名が不定ならCsvKeyValueHeaderOptionsを追加します。区切りや境界の推測はしません。
+通常の表はCsvOptionsだけで扱う。メタがある場合だけ、項目が既知ならCsvHeaderOptions、項目名が不定ならCsvKeyValueHeaderOptionsを追加する。区切りや境界の推測はしない。
 
 ## 本文：CsvOptions
 
@@ -19,15 +19,15 @@
 | header_line | None | コメントと区別する列名行の先頭部分 |
 | skipinitialspace | False | 入力セル先頭の引用符外の半角空白を読み飛ばす |
 
-`header_line`は半角空白のずれを許容した前方照合です。列名の後ろの付記は照合対象にせず、引用された列名の内容は保ちます。コメントと列名の開始記号が重なるときは必須です。コメント行数を数える必要はありません。
+`header_line`は半角空白のずれを許容した前方照合である。列名の後ろの付記は照合対象にせず、引用された列名の内容は保つ。コメントと列名の開始記号が重なるときは必須である。コメント行数を数える必要はない。
 
-delimiterが半角空白なら連続空白を区切りとして扱います。空セルは引用して表現してください。その他のdelimiterで空白を読み飛ばす場合はskipinitialspaceを指定します。名前内部や引用符内の空白は保持します。
+delimiterが半角空白なら連続空白を区切りとして扱う。空セルは引用して表現する。その他のdelimiterで空白を読み飛ばす場合はskipinitialspaceを指定する。名前内部や引用符内の空白は保持する。
 
-読取専用はstrip_column_names / empty_as_none / allow_trailing_empty_columns / comment_prefixes / header_line / skipinitialspace、出力専用はby_aliasです。`read_options / write_options`を指定すると共通options全体を置き換えます。項目ごとのマージではありません。
+読取専用はstrip_column_names / empty_as_none / allow_trailing_empty_columns / comment_prefixes / header_line / skipinitialspace、出力専用はby_aliasである。`read_options / write_options`を指定すると共通options全体を置き換える。項目ごとのマージではない。
 
 ## 項目が既知のメタ：CsvHeaderOptions
 
-fieldsへ記載順に宣言します。宣言数が読取件数となり、本文との間に空行は不要です。
+fieldsへ記載順に宣言する。宣言数が読取件数となり、本文との間に空行は不要である。
 
 ```python
 serializer = CsvSerializer(
@@ -65,18 +65,18 @@ count:  2
 | allow_padding | False | メタ行末の余分な空CSVセルを許容 |
 | empty_as_none | True | メタの空値をNoneへ変換 |
 
-各項目は一つのCSVレコード内の値として扱います。値の引用・改行に対応し、元のコメントや空白数は再現しません。先頭コメントを飛ばした後は宣言を読み切り、残りを本文へ渡します。キーのない日時などもvalue_onlyで同じ流れに収まります。
+各項目は一つのCSVレコード内の値として扱う。値の引用・改行に対応し、元のコメントや空白数は再現しない。先頭コメントを飛ばした後は宣言を読み切り、残りを本文へ渡す。キーのない日時などもvalue_onlyで同じ流れに収まる。
 
 ## 項目名が不定のメタ：CsvKeyValueHeaderOptions
 
-通常は`fixed_rows(n)`を使います。nは0以上で、CSV形式ならレコード数です。keyとvalueの2セルを読みます。テキスト式は`.as_text(separator=":", multiple=False, prefix="")`を続けて指定し、この場合nは物理行数です。multiple=Trueなら一行の複数key-valueを扱います。
+通常は`fixed_rows(n)`を使う。nは0以上で、CSV形式ならレコード数である。keyとvalueの2セルを読む。テキスト式は`.as_text(separator=":", multiple=False, prefix="")`を続けて指定し、この場合nは物理行数である。multiple=Trueなら一行の複数key-valueを扱う。
 
-空行・マーカー終端だけは`until_blank_line()` / `until_marker("...")`で選びます。方式と無関係なオプションを並べて組み合わせません。`separator`や`empty_as_none`は各生成メソッドで指定できます。
+空行・マーカー終端だけは`until_blank_line()` / `until_marker("...")`で選ぶ。方式と無関係なオプションを並べて組み合わせない。`separator`や`empty_as_none`は各生成メソッドで指定できる。
 
 ## 列数と入れ子
 
-- 見出しを採用しない場合はcolumnsで全列名を与えます。g.csvの6列もこの方法です。
-- 本文の非空dictはfield_separatorで平坦化します。list・空dict・任意オブジェクトはエラーです。必要なら用途別Serializerで明示的な変換を行います。
-- 末尾delimiterはallow_trailing_empty_columnsで許容できます。非空の余剰セルは捨てません。
+- 見出しを採用しない場合はcolumnsで全列名を与える。g.csvの6列もこの方法である。
+- 本文の非空dictはfield_separatorで平坦化する。list・空dict・任意オブジェクトはエラーである。必要なら用途別Serializerで明示的な変換を行う。
+- 末尾delimiterはallow_trailing_empty_columnsで許容できる。非空の余剰セルは捨てない。
 
-実行例：[a〜g](../examples/csv_layouts.py)、[i〜iii_1](../examples/csv_comments.py)、[k](../examples/csv_k.py)、[lとセル空白](../examples/csv_l.py)。特殊なコメントの収集は[CSVコメント](CSV_COMMENTS.md)、二段表は[TwoTable](TWO_TABLE_CSV.md)を参照してください。
+実行例：[a〜g](../examples/csv_layouts.py)、[i〜iii_1](../examples/csv_comments.py)、[k](../examples/csv_k.py)、[lとセル空白](../examples/csv_l.py)。特殊なコメントの収集は[CSVコメント](CSV_COMMENTS.md)、二段表は[TwoTable](TWO_TABLE_CSV.md)を参照する。

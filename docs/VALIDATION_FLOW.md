@@ -1,6 +1,6 @@
 # 検証する場所
 
-設定・入力・業務上の意味を一つのvalidateへ集めません。情報が揃った段階で一度確認し、形式固有の条件はその形式に閉じます。
+設定・入力・業務上の意味を一つのvalidateへ集めない。情報が揃った段階で一度確認し、形式固有の条件はその形式に閉じる。
 
 | 段階 | 確認する内容 | 担当 |
 |---|---|---|
@@ -13,8 +13,8 @@
 | 保存確定時 | 上書き指定、現在の編集権 | Repository / commit_guard |
 | 加工・解析前 | 処理に必要な意味上の条件 | UseCase / Domain |
 
-CSVの項目宣言と件数指定は別の設定へ分け、使わない方式の値まで並べません。名前付き生成メソッドで方式を確定し、読取ループで設定の組合せを再検証しない構成です。
+CSVの項目宣言と件数指定は別の設定へ分け、使わない方式の値まで並べない。名前付き生成メソッドで方式を確定し、読取ループで設定の組合せを再検証しない構成である。
 
-不在を許容するかはFilesが決めます。壊れた入力・権限不足・不明版を「ファイルなし」として新規値へ置き換えません。差分保存はモデルへ正規化した値を比較しますが、計算結果の妥当性は別途業務側で確認します。
+不在を許容するかはFilesが決める。壊れた入力・権限不足・不明版を「ファイルなし」として新規値へ置き換えない。差分保存はモデルへ正規化した値を比較するが、計算結果の妥当性は別途業務側で確認する。
 
-実装の入口：[csv_options.py](../DataManager/serializers/csv_options.py)、[model_conversion.py](../DataManager/model_conversion.py)、[versioning.py](../DataManager/versioning.py)。検証結果は[VALIDATION](../VALIDATION.md)を参照してください。
+実装の入口：[csv_options.py](../DataManager/serializers/csv_options.py)、[model_conversion.py](../DataManager/model_conversion.py)、[versioning.py](../DataManager/versioning.py)。検証結果は[VALIDATION](../VALIDATION.md)を参照する。

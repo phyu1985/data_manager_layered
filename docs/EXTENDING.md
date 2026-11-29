@@ -1,6 +1,6 @@
 # 新しい形式を追加するとき
 
-まず「書式が違う」「値の意味が変わった」「ファイルの組合せが違う」を分けます。保存するBaseModelの数だけRepository / Serviceを作る必要はありません。
+まず「書式が違う」「値の意味が変わった」「ファイルの組合せが違う」を分ける。保存するBaseModelの数だけRepository / Serviceを作る必要はない。
 
 | 変更内容 | 変更先 |
 |---|---|
@@ -20,6 +20,20 @@
 4. raw Repositoryへ拡張子を登録し、版変換が必要なら辞書のcastを接続する。
 5. 現在モデルのcodecとFilesへつなぎ、既存ファイルを残して別名へ出力・再読する。
 
-保存できない値を暗黙に文字列化したり、未知の版・型を項目の形から推測したりしません。エラーは呼出側へ返し、必要な規則を明示します。
+保存できない値を暗黙に文字列化したり、未知の版・型を項目の形から推測したりしない。エラーは呼出側へ返し、必要な規則を明示する。
 
-実例の選択は[拡張サンプル](EXTENSION_GUIDE.md)、責務の全体像は[設計](ARCHITECTURE.md)を参照してください。
+## 対応する実例
+
+| やりたいこと | 読むサンプル | 着目する境界 |
+|---|---|---|
+| 既知のメタ・古い列名・列名なしCSV | [csv_layouts](../examples/csv_layouts.py) | パターンごとの設定 |
+| #コメントと列名の区別 | [csv_comments](../examples/csv_comments.py) | 通常CSV設定と専用抽出 |
+| 二つのCSV表を一ファイルへ | [two_table_csv](../examples/two_table_csv.py) | 上下のSerializerを合成 |
+| 二つのモデルと末尾Flag | [number_count_csv](../examples/number_count_csv.py) | 専用書式→タグ付きdict→現在モデル |
+| 複数行を一レコードへ | [versioned_block_rows](../examples/versioned_block_rows.py) | root / itemsとメタのcast |
+| キーのない位置指定テキスト | [extended_formats](../examples/extended_formats.py) | 専用Serializerの列対応 |
+| メタと本文を別の旧キーへ戻す | [versioned_rows](../examples/versioned_rows.py) | castの出力を旧Serializerへ渡す |
+| バイナリからHDF5へ | [array_waveform](../examples/array_waveform.py) | ヘッダ注入と配列の版変換 |
+| 7〜8ファイルとPresets | [analysis_bundle](../examples/analysis_bundle) | Filesへ入出力の対応付けを集約 |
+
+共通のCSV処理などは委譲して再利用し、入力固有の分岐は専用Serializerへ閉じる。架空のバイナリ仕様を実ファイル対応済みとして扱わない。実行コマンドは[実行例一覧](EXAMPLE_CLASS_MAP.md)、責務は[設計](ARCHITECTURE.md)を参照する。

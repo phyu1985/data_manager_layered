@@ -37,5 +37,5 @@ data_manager_layered/
 | 帳票出力 | [report_repository.py](../DataManager/report_repository.py)、[Excel](../DataManager/Excel) |
 | 実行例を選ぶ | [対応表](EXAMPLE_CLASS_MAP.md) |
 
-DataManager内のservices.py・report_export.pyなどは互換窓口です。新規の呼出はRepository / Filesから始めます。
-自作パッケージのインストール、src、sys.path / PYTHONPATHの変更は使いません。
+DataManager内のservices.py・report_export.pyなどは互換窓口である。新規の呼出はRepository / Filesから始める。
+自作パッケージのインストール、src、sys.path / PYTHONPATHの変更は使わない。

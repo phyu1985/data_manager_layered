@@ -1,8 +1,8 @@
 # 実行例一覧
 
-プロジェクト直下で`python -m ...`を実行します。表にはCLI実行例と、Viewから起動するPySide6の実行例を載せています。出力先を指定する例には未作成のディレクトリを使ってください。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できます。
+プロジェクト直下で`python -m ...`を実行する。表にはCLI実行例と、Viewから起動するPySide6の実行例を載せている。出力先を指定する例には未作成のディレクトリを使う。変更した設定・版を追うときは、表のソースを読むと接続箇所を確認できる。
 
-CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5はrequirements-hdf5.txt、暗号化はrequirements-encryption.txt、Excelはrequirements-excel.txt、PySide6はrequirements-gui.txtが必要です。下表を一通り動かすなら追加依存も導入します。
+CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5はrequirements-hdf5.txt、暗号化はrequirements-encryption.txt、Excelはrequirements-excel.txt、PySide6はrequirements-gui.txtが必要である。下表を一通り動かすなら追加依存も導入する。
 
 | サンプル | 確認すること | 実行コマンド |
 |---|---|---|
@@ -46,7 +46,7 @@ CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5�
 | [batch_preparation](../examples/batch_preparation.py) | 一つのFiles・複数Session・選択と逐次加工 | `python -m examples.batch_preparation` |
 | [data_group](../examples/data_group.py) | グループの編集権・infoと進捗・再反映 | `python -m examples.data_group` |
 
-コマンドは引数なしで実行できます。出力を生成する例は一時フォルダを使い、終了時に片付けます。結果を残す場合は、たとえば `python -m examples.shared_editing outputs/shared-editing` のように出力先を指定します。追加オプションは各コマンドの `--help` で確認できます。
+コマンドは引数なしで実行できる。出力を生成する例は一時フォルダを使い、終了時に片付ける。結果を残す場合は、たとえば `python -m examples.shared_editing outputs/shared-editing` のように出力先を指定する。追加オプションは各コマンドの `--help` で確認できる。
 
 ## クラスから探す
 
@@ -58,4 +58,4 @@ CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5�
 | AppContext / Session / Editor | [画面をまたぐ状態](../examples/application_sessions.py) |
 | Storage / EditSession | [ガードと清掃](../examples/storage_locks.py)、[強制引継ぎ](../examples/shared_editing.py) |
 
-責務は[設計](ARCHITECTURE.md)、ファイルの所在は[配置](FILE_LAYOUT.md)、個別設定は[形式一覧](FORMATS.md)を参照してください。
+責務は[設計](ARCHITECTURE.md)、ファイルの所在は[配置](FILE_LAYOUT.md)、個別設定は[形式一覧](FORMATS.md)を参照する。

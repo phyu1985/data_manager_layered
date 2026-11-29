@@ -241,9 +241,9 @@ class SessionFlowWindow(QMainWindow):
         self._open_child.setEnabled(working)
         self._finish.setEnabled(working)
 
-        # 固定名のファイルはログアウト後にも残る。競合の有無は、上のボタンで実際に取得して確かめる。
+        # ログイン用ファイルの有無を表示する。競合の有無は、ボタンで実際に取得して確かめる。
         directory = self._context.settings.accounts_directory / "login_locks"
-        names = "、".join(path.name for path in sorted(directory.glob("*.lock"))) or "まだ作成されていません"
+        names = "、".join(path.name for path in sorted(directory.glob("*.lock"))) or "現在ありません"
         self._lock_file.setText(f"ログイン用ファイル（accounts/login_locks）\n{names}")
 
     def closeEvent(self, event: QCloseEvent):

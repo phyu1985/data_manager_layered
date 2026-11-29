@@ -6,9 +6,9 @@ python main.py outputs/run01
 python main.py outputs/run02 --report-format xlsx
 ```
 
-処理は[UseCase/end_to_end.py](../UseCase/end_to_end.py)、表示は[View/end_to_end.py](../View/end_to_end.py)です。引数なしではサンプルの生データを使い、一時領域に結果を出力します。
+処理は[UseCase/end_to_end.py](../UseCase/end_to_end.py)、表示は[View/end_to_end.py](../View/end_to_end.py)である。引数なしではサンプルの生データを使い、一時領域に結果を出力する。
 
-`run()` をコードから呼ぶ場合も同じ手順を実行します。進み方を見るには `on_progress=print` を渡します。処理が完了すると、初回と再解析の集計、解析フォルダ、帳票ファイルを `DemoResult` で受け取れます。
+`run()` をコードから呼ぶ場合も同じ手順を実行する。進み方を見るには `on_progress=print` を渡す。処理が完了すると、初回と再解析の集計、解析フォルダ、帳票ファイルを `DemoResult` で受け取れる。
 
 ```python
 from pathlib import Path
@@ -45,9 +45,9 @@ flowchart LR
 | 再解析 | 閉じて再読し、しきい値も変更するため設定と測定を更新 |
 | 帳票 | 保存済みの値からReportRowを作り、ReportRepository.saveへ渡す |
 
-帳票は出力専用です。加工・解析の保存データとして読み戻しません。全工程で増えるデータは設定・測定・選択形式の帳票です。
+帳票は出力専用である。加工・解析の保存データとして読み戻さない。全工程で増えるデータは設定・測定・選択形式の帳票である。
 
-編集はworkspace.editの間だけ有効です。同じPresetsを同じスレッドから保存し、置換直前にも編集権を検証します。
-ファイル選択や処理手順はUseCase、数式・並び順はDomain、形式と保存はDataManagerに置きます。
+編集はworkspace.editの間だけ有効である。同じPresetsを同じスレッドから保存し、置換直前にも編集権を検証する。
+ファイル選択や処理手順はUseCase、数式・並び順はDomain、形式と保存はDataManagerに置く。
 
 画面をまたいで編集値を保持する例は[Sessionの流れ](APPLICATION_SESSIONS.md)へ。配列を含む複数ファイルの例は[保存構成](ANALYSIS_STORAGE.md)へ。
