@@ -7,7 +7,7 @@ CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5�
 | サンプル | 確認すること | 実行コマンド |
 |---|---|---|
 | [workflow](../examples/workflow.py) | 加工・条件変更・外部反映・帳票の結果を再読して確認 | `python -m examples.workflow` |
-| [gui_examples](../View/gui_examples.py) | 解析の比較、一覧からの対象選択、管理情報の再反映 | `python -m View.gui_examples` |
+| [batch_preparation](../View/batch_preparation.py) | 二対象だけで読込・選択・一件ずつの加工と保存を確認 | `python -m View.batch_preparation` |
 | [session_flow_gui](../View/session_flow_gui.py) | PySide6でログインを保持し、画面遷移・ログアウト前後で二重ログインを確認 | `python -m View.session_flow_gui` |
 | [analysis_session](../View/analysis_session.py) | PySide6の画面切替と編集権の維持 | `python -m View.analysis_session` |
 | [storage_locks](../examples/storage_locks.py) | Storage単体の初期設定・競合・清掃・移行 | `python -m examples.storage_locks` |
@@ -56,6 +56,6 @@ CSV・JSONL・YAMLは基本依存、DataFrameはrequirements-pandas.txt、HDF5�
 | Versioned…Repository / codec | [Object](../examples/versioned_object.py)、[Rows](../examples/versioned_rows.py)、[codec](../examples/versioned_codecs.py) |
 | AnalysisFiles / AnalysisWorkspace | [全工程](../examples/workflow.py)、[8ファイル構成](../examples/analysis_bundle) |
 | AppContext / Session / Editor | [画面をまたぐ状態](../examples/application_sessions.py) |
-| Storage / EditSession | [ガードと清掃](../examples/storage_locks.py)、[強制引継ぎ](../examples/shared_editing.py) |
+| Storage / EditHandle | [ガードと清掃](../examples/storage_locks.py)、[強制引継ぎ](../examples/shared_editing.py) |
 
 責務は[設計](ARCHITECTURE.md)、ファイルの所在は[配置](FILE_LAYOUT.md)、個別設定は[形式一覧](FORMATS.md)を参照する。

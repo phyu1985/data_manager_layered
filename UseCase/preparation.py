@@ -7,7 +7,7 @@ from pathlib import Path
 from DataManager.application_settings import ApplicationSettings
 from DataManager.preparation.files import PreparationFiles
 from DataManager.preparation.session import PreparationSession
-from DataManager.storage import EditSession, Storage
+from DataManager.storage import EditHandle, Storage
 from Domain.analysis import analyze_readings
 from Domain.models import AnalysisPresets, ProcessingPresets, Settings
 from Domain.processing import process_readings
@@ -92,11 +92,11 @@ class PreparationEditor:
     画面の切替では閉じず、作業完了・取消時にopenのコンテキストを閉じる。
     """
 
-    def __init__(self, session: PreparationSession, edit_session: EditSession):
+    def __init__(self, session: PreparationSession, handle: EditHandle):
         """ 今回の編集データと、その保存を許可する編集権を一組で保持する。
         """
         self._session = session
-        self._edit = edit_session
+        self._handle = handle
 
     @classmethod
     @contextmanager
@@ -116,15 +116,15 @@ class PreparationEditor:
 
         # 既存の共通管理場所を探し、ファイルを読み始める前にフォルダの編集権を取得する。
         storage = Storage.discover(target)
-        with storage.edit(target) as edit_session:
+        with storage.edit(target) as handle:
             session = PreparationFiles(target).load(
                 default_settings=settings.default_settings,
             )
 
             # 読込中に権利が失効していないか確認し、呼出側へ編集の窓口を渡す。
             # yieldから戻るとStorage.editを抜けるため、正常終了・例外の両方で編集権を片付ける。
-            edit_session.check()
-            yield cls(session, edit_session)
+            handle.check()
+            yield cls(session, handle)
 
     @property
     def session(self) -> PreparationSession:
@@ -138,11 +138,12 @@ class PreparationEditor:
         # 値が同じでも、別の編集で生成されたSessionは今回の保存対象にしない。
         if session is not self._session:
             raise ValueError("この編集で開いたSessionだけを保存できます")
-        self._edit.check()
+        self._handle.check()
 
-        # 保存時だけFilesを作り、最終置換の直前にも編集権を確認する処理を渡す。
+        # ハンドルのメソッドを呼ばずにFilesへ渡す。Repositoryが保存先を指定してガードに入り、
+        # 本体を置き換えるまで保持する。
         files = PreparationFiles(
             session.directory,
-            commit_guard=self._edit.commit_guard,
+            commit_guard=self._handle.commit_guard,
         )
         return files.save(session)

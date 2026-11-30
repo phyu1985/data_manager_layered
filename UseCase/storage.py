@@ -6,6 +6,7 @@ from pathlib import Path
 
 from DataManager import LockCleanupReport as LockCleanupReport, Storage
 from DataManager.storage import EditConflictError as EditConflictError, EditRevokedError as EditRevokedError, EditorInfo
+from DataManager.storage import StorageFinalizedError as StorageFinalizedError
 
 
 def configure_storage(
@@ -30,6 +31,22 @@ def find_storage_root(directory: Path) -> Path | None:
 
 def storage_editor(directory: Path) -> EditorInfo | None:
     return Storage.discover(directory).editor(directory)
+
+
+def set_storage_finalized(directory: Path, *, finalized: bool):
+    """ 既存領域内の指定フォルダだけを確定または解除する。
+    """
+    storage = Storage.discover(directory)
+    if finalized:
+        storage.finalize(directory)
+    else:
+        storage.unfinalize(directory)
+
+
+def storage_finalized_ancestor(path: Path) -> Path | None:
+    """ 指定先の書込みを止めている確定済みフォルダを調べる。
+    """
+    return Storage.discover(path).finalized_ancestor(path)
 
 
 def cleanup_storage(directory: Path) -> LockCleanupReport:

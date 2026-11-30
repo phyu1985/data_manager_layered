@@ -44,6 +44,29 @@ def prepare_batch_sample(directory: Path) -> ApplicationSettings:
     )
 
 
+def prepare_simple_batch_sample(directory: Path) -> ApplicationSettings:
+    """ 基本のGUI用に、正常な入力と作成済み設定を二対象だけ用意する。
+    """
+    directory.mkdir(parents=True, exist_ok=False)
+    Storage.select(directory)
+    datasets = directory / "datasets"
+    readings = RowsRepository(model=RawReading, base_directory=datasets)
+    settings = create_settings_repository(datasets)
+
+    # 例外や外部更新は再現せず、入力から加工結果へ変わる様子だけを比較する。
+    for name, values in (("sample01", (100, 112, 130)), ("sample02", (200, 205, 220))):
+        readings.save(Path(name) / "readings.csv", [RawReading(value=value) for value in values])
+        settings.save(
+            Path(name) / "settings.yaml",
+            SettingsDocument(settings=Settings(threshold=10, gain=1), retained_values={}),
+        )
+    return ApplicationSettings(
+        accounts_directory=directory / "accounts",
+        datasets_directory=datasets,
+        default_settings=Settings(threshold=10),
+    )
+
+
 def prepare_group_sample(directory: Path) -> tuple[Path, ApplicationSettings]:
     """ 一保存領域内にグループと、管理・データの兄弟ディレクトリを作る。
     """
@@ -82,10 +105,10 @@ def disable_sample_output(settings: ApplicationSettings, target: Path):
     """ 一覧を読み終えた後に別の編集操作で出力条件が変わる場面を再現する。
     """
     files = PreparationFiles(settings.datasets_directory)
-    with Storage.discover(target).edit(target) as editing:
+    with Storage.discover(target).edit(target) as handle:
         changed = files.load(target, default_settings=settings.default_settings)
         changed.settings.generate_output = False
-        files.save(changed, commit_guard=editing.commit_guard)
+        files.save(changed, commit_guard=handle.commit_guard)
 
 
 @contextmanager

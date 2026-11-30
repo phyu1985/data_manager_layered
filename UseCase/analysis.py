@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import get_ident
 from typing import Any
 
-from DataManager.storage import EditConflictError, EditSession, Storage
+from DataManager.storage import EditConflictError, EditHandle, Storage
 from DataManager.analysis_layout import AnalysisLayout
 from DataManager.analysis_files import AnalysisDocument, AnalysisFiles
 from Domain.models import AnalysisPresets
@@ -41,7 +41,7 @@ class _EditState:
 
     document: AnalysisDocument
     thread_id: int
-    session: EditSession
+    handle: EditHandle
 
 
 class AnalysisWorkspace:
@@ -75,16 +75,16 @@ class AnalysisWorkspace:
             raise EditConflictError("同じ作業窓口で編集を重ねて開始できません")
 
         # 読取前に編集権を取り、画面へ渡すPresetsと同じ権利を保存時にも確認する。
-        with self._storage.edit(self._directory, force=force) as session:
+        with self._storage.edit(self._directory, force=force) as handle:
             document = self._files.load()
-            session.check()
-            self._edit = _EditState(document, get_ident(), session)
+            handle.check()
+            self._edit = _EditState(document, get_ident(), handle)
 
             # 呼出側へ編集するPresetsを渡し、withを抜けるまで現在の編集対象として管理する。
             try:
                 yield document.presets
             finally:
-                # 例外時も編集を閉じる。共有の所有者情報の解放はsessionへ委譲する。
+                # 例外時も編集を閉じる。共有の所有者情報はStorage.editを抜けると解放される。
                 self._edit = None
 
     def _require_edit(self, presets: AnalysisPresets) -> AnalysisDocument:
@@ -93,9 +93,9 @@ class AnalysisWorkspace:
         # 保存要求が、現在の編集で渡したPresetsと同じスレッドから来たか確認する。
         state = self._edit
         if state is None or state.thread_id != get_ident() or state.document.presets is not presets:
-            raise RuntimeError("同じスレッドの有効な編集セッションと、そのPresetsが必要です")
+            raise RuntimeError("同じスレッドの有効な編集権と、そのPresetsが必要です")
 
-        state.session.check()
+        state.handle.check()
         return state.document
 
     def save_settings(self, presets: AnalysisPresets, *, overwrite: bool = False):
@@ -136,10 +136,10 @@ class AnalysisWorkspace:
         """
         state = self._edit
         if state is None or state.thread_id != get_ident():
-            raise RuntimeError("有効な編集セッションが必要です")
+            raise RuntimeError("有効な編集権が必要です")
 
-        # 実際の置換が終わるまで編集権の確認を保護し、確認直後の強制引継ぎによる書込みも防ぐ。
-        with state.session.commit_guard(path):
+        # このメソッドはRepositoryの保存時に呼ばれる。その時点のハンドルに置換の保護を任せる。
+        with state.handle.commit_guard(path):
             yield
 
     def save_initial(self, presets: AnalysisPresets, *, retained_values: dict[str, Any] | None = None):
@@ -148,9 +148,9 @@ class AnalysisWorkspace:
         if self._edit is not None:
             raise RuntimeError("編集中に初回保存を開始できません")
 
-        with self._storage.edit(self._directory) as session:
+        with self._storage.edit(self._directory) as handle:
             document = AnalysisDocument(presets=presets, retained_values=retained_values or {})
-            self._edit = _EditState(document, get_ident(), session)
+            self._edit = _EditState(document, get_ident(), handle)
             try:
                 self._files.save_initial(presets, retained_values or {})
             finally:
@@ -171,10 +171,11 @@ class AnalysisWorkspace:
             yield saved
             return
 
-        with self._storage.edit(self._directory) as session:
+        with self._storage.snapshot_guard(self._directory) as handle:
             saved = self._files.load().presets
-            session.check()
-            # 外部反映が終わるまで編集権を保ち、途中で別の保存へ切り替わらないようにする。
+            if handle is not None:
+                handle.check()
+            # 外部反映が終わるまで参照対象が書き換わらないよう、ガード内で渡す。
             yield saved
 
     def load(self) -> AnalysisPresets:

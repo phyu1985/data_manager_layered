@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from DataManager.analysis_layout import AnalysisLayout, create_analysis_repositories
 from DataManager.file_io import CommitGuard, resolve_file_path
+from DataManager.storage import Storage
 from Domain.models import AnalysisPresets, Settings
 from DataManager.settings_versions import SettingsDocument
 
@@ -187,8 +188,12 @@ class AnalysisFiles:
                 if not path.resolve().is_relative_to(self._directory):
                     raise ValueError(f"保存先外の削除を拒否しました: {path}")
                 # 引継ぎ後に旧処理の後始末が新しい保存物を削除することも防ぐ。
-                with self._commit_guard(path) if self._commit_guard is not None else nullcontext():
-                    path.unlink(missing_ok=True)
+                if not path.exists():
+                    continue
+                storage = Storage.find(path.parent)
+                with storage.write_guard(path) if storage is not None else nullcontext():
+                    with self._commit_guard(path) if self._commit_guard is not None else nullcontext():
+                        path.unlink(missing_ok=True)
             except Exception as error:
                 error.add_note(f"削除できなかった保存先: {path}")
                 errors.append(error)

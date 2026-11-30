@@ -11,7 +11,7 @@ from DataManager.application_settings import ApplicationSettings
 from DataManager.errors import SerializationError
 from DataManager.preparation.files import PreparationFiles
 from DataManager.preparation.session import PreparationSession
-from DataManager.storage import EditConflictError, EditRevokedError, EditSession, Storage
+from DataManager.storage import EditConflictError, EditRevokedError, EditHandle, Storage
 from UseCase.preparation import analyze as analyze_session, process as process_session
 
 
@@ -35,15 +35,15 @@ class BatchPreparationUseCase:
     並列実行は対象外。
     """
 
-    def __init__(self, settings: ApplicationSettings, *, edit_session: EditSession | None = None):
+    def __init__(self, settings: ApplicationSettings, *, handle: EditHandle | None = None):
         """ Filesを一度構成する。画面の選択や処理対象の切替えでは作り直さない。
         """
         self._directory = settings.datasets_directory.resolve()
         self._default_settings = settings.default_settings.model_copy(deep=True)
         self._files = PreparationFiles(self._directory)
         # グループのUseCaseから渡された権利は借りるだけで、このクラスから解放しない。
-        self._edit_session = edit_session
-        if edit_session is not None and not self._directory.is_relative_to(edit_session.directory):
+        self._handle = handle
+        if handle is not None and not self._directory.is_relative_to(handle.directory):
             raise ValueError("データ領域は編集権を取得したグループの配下にしてください")
         self._sessions: dict[Path, PreparationSession] = {}
         self._selected: tuple[Path, ...] = ()
@@ -73,8 +73,8 @@ class BatchPreparationUseCase:
         """
         # 同じFilesへ対象パスを渡し、フォルダごとの値だけを別々のSessionへ読み込む。
         # 読込途中のエラーでは、以前の一覧を中途半端な新しい一覧に置き換えない。
-        if self._edit_session is not None:
-            self._edit_session.check()
+        if self._handle is not None:
+            self._handle.check()
         sessions: dict[Path, PreparationSession] = {}
         for directory in directories:
             target = self._resolve(directory)
@@ -82,8 +82,8 @@ class BatchPreparationUseCase:
                 raise ValueError(f"対象フォルダが重複しています: {target}")
             sessions[target] = self._files.load(target, default_settings=self._default_settings)
 
-        if self._edit_session is not None:
-            self._edit_session.check()
+        if self._handle is not None:
+            self._handle.check()
         self._sessions = sessions
         self._selected = ()
         self._results = {}
@@ -109,11 +109,11 @@ class BatchPreparationUseCase:
         """ 保存済みの一対象を再読する。info再反映も編集途中のSessionからは作らない。
         """
         target = self._resolve(directory)
-        if self._edit_session is not None:
-            self._edit_session.check()
+        if self._handle is not None:
+            self._handle.check()
         session = self._files.load(target, default_settings=self._default_settings)
-        if self._edit_session is not None:
-            self._edit_session.check()
+        if self._handle is not None:
+            self._handle.check()
         self._sessions[target] = session
         return session
 
@@ -142,15 +142,15 @@ class BatchPreparationUseCase:
             # 一対象用はここで取得し、グループ用は取得済みの権利をそのまま使う。
             # nullcontextは権利を渡すだけなので、ここを抜けてもグループの編集権は解放しない。
             scope = (
-                Storage.discover(target).edit(target) if self._edit_session is None
-                else nullcontext(self._edit_session)
+                Storage.discover(target).edit(target) if self._handle is None
+                else nullcontext(self._handle)
             )
-            with scope as editing:
-                editing.check()
+            with scope as handle:
+                handle.check()
                 # 2. 一覧表示後に他端末で変わった可能性があるため、処理前に読み直す。
                 # 表示用の古いSessionは置き換える。未保存の編集を持つ画面は別の設計が必要。
                 session = self._files.load(target, default_settings=self._default_settings)
-                editing.check()
+                handle.check()
                 self._sessions[target] = session
 
                 if not self._selection_rule(session):
@@ -168,7 +168,7 @@ class BatchPreparationUseCase:
 
                     # 4. 同じFilesへSessionと今回の編集権を渡し、変更したファイルだけ保存する。
                     # Files内に「現在の対象」や「現在の編集権」を書き込まない。
-                    saved_files = self._files.save(updated, commit_guard=editing.commit_guard)
+                    saved_files = self._files.save(updated, commit_guard=handle.commit_guard)
                     # 保存が成功した値だけを一覧へ戻し、失敗した編集値を表示用Sessionへ残さない。
                     self._sessions[target] = updated
                     result = BatchPreparationResult(

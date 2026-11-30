@@ -14,7 +14,7 @@ from DataManager.application_settings import ApplicationSettings
 from DataManager.errors import SerializationError
 from DataManager.management_files import DatasetInfo, GroupInfo, GroupProgress, ManagementFiles, Operation, ProgressEntry, ProgressStatus
 from DataManager.preparation.session import PreparationSession
-from DataManager.storage import EditSession, Storage
+from DataManager.storage import EditHandle, Storage
 from UseCase.batch_preparation import BatchPreparationResult, BatchPreparationUseCase
 
 
@@ -38,13 +38,13 @@ class DataGroupUseCase:
     同じグループを扱う画面はopenを入口にする。Storage.edit自体の親子判定は変更しない。
     """
 
-    def __init__(self, settings: ApplicationSettings, editing: EditSession):
+    def __init__(self, settings: ApplicationSettings, handle: EditHandle):
         """ openで取得した権利へ、加工・解析の窓口と管理Filesを結び付ける。
         """
-        self._editing = editing
+        self._handle = handle
         self._data_directory = settings.datasets_directory.resolve()
-        self._batch = BatchPreparationUseCase(settings, edit_session=editing)
-        self._management = ManagementFiles(editing.directory / "management", commit_guard=editing.commit_guard)
+        self._batch = BatchPreparationUseCase(settings, handle=handle)
+        self._management = ManagementFiles(handle.directory / "management", commit_guard=handle.commit_guard)
 
     @classmethod
     @contextmanager
@@ -68,8 +68,8 @@ class DataGroupUseCase:
 
         # yieldまでが準備。呼出元のwith内では、同じグループの権利を使い続ける。
         storage = Storage.discover(directory)
-        with storage.edit(directory, force=force) as editing:
-            yield cls(settings, editing)
+        with storage.edit(directory, force=force) as handle:
+            yield cls(settings, handle)
         # 正常・取消・通常例外でwithを抜けると、このグループの編集権だけを解放する。
 
     @property
@@ -83,13 +83,13 @@ class DataGroupUseCase:
     def load(self, directories: Sequence[Path]):
         """ グループの編集権を保持したまま対象一覧を読む。
         """
-        self._editing.check()
+        self._handle.check()
         self._batch.load(directories)
 
     def select(self, where: Callable[[PreparationSession], bool]) -> tuple[Path, ...]:
         """ 読込済みの属性で対象を選ぶ。加工・解析で別の条件を指定できる。
         """
-        self._editing.check()
+        self._handle.check()
         return self._batch.select(where)
 
     def process(self, directory: Path) -> GroupOperationResult:
@@ -117,7 +117,7 @@ class DataGroupUseCase:
     ) -> GroupOperationResult:
         """ 進捗開始 → データ処理 → 保存済み値の反映を、この順序で実行する。
         """
-        self._editing.check()
+        self._handle.check()
         target = self._target(directory)
         if target not in self.selected:
             raise ValueError("選択した対象だけを処理できます")
@@ -128,7 +128,7 @@ class DataGroupUseCase:
 
         # 2. Batchは取得済みのグループ権利を使って、再読・計算・差分保存を行う。
         result = execute(target)
-        self._editing.check()
+        self._handle.check()
         info_updated = False
         reflection_error = None
 
@@ -171,7 +171,7 @@ class DataGroupUseCase:
     def refresh_info(self, directory: Path) -> DatasetInfo:
         """ 再加工せず保存済みデータからinfoを更新する。画面の更新ボタンへ接続できる。
         """
-        self._editing.check()
+        self._handle.check()
         target = self._target(directory)
         key = target.relative_to(self._data_directory).as_posix()
         saved = self._batch.refresh(target)
@@ -180,9 +180,9 @@ class DataGroupUseCase:
         return entry
 
     def load_info(self) -> GroupInfo:
-        self._editing.check()
+        self._handle.check()
         return self._management.load_info()
 
     def load_progress(self) -> GroupProgress:
-        self._editing.check()
+        self._handle.check()
         return self._management.load_progress()

@@ -32,9 +32,10 @@ def run(root: Path):
     )
     source = root / "source_A"
 
-    # 旧配置の人工データを初回保存する。以降は決定版として読み取り、bytesを比較できるよう控える。
-    with storage.edit(source) as session:
-        AnalysisFiles(source, layout=legacy, commit_guard=session.commit_guard).save_initial(presets)
+    # 旧配置の人工データを初回保存する。commit_guardにはメソッドを渡し、Filesが各Repositoryへつなぐ。
+    # 保存時にRepositoryが対象ファイルごとに呼び出す。保存済みのbytesは後で比較できるよう控える。
+    with storage.edit(source) as handle:
+        AnalysisFiles(source, layout=legacy, commit_guard=handle.commit_guard).save_initial(presets)
     before = {name: (source / name).read_bytes() for name in legacy.files}
 
     # 旧版の意味はRepositoryで現在モデルへ揃え、Filesが一つの平坦なPresetsへ集める。
@@ -50,8 +51,8 @@ def run(root: Path):
 
     # 移行先へ初回の8ファイルを揃え、結果・履歴以外のファイルを比較用に控える。
     destination = root / "current"
-    with storage.edit(destination) as session:
-        files = AnalysisFiles(destination, layout=current, commit_guard=session.commit_guard)
+    with storage.edit(destination) as handle:
+        files = AnalysisFiles(destination, layout=current, commit_guard=handle.commit_guard)
         files.save_initial(restored)
         unchanged = {name: (destination / name).read_bytes() for name in current.files if name not in (current.results, current.history)}
         values = files.load()

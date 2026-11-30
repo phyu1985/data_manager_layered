@@ -62,20 +62,32 @@ def _field_value(text: str, field: CsvHeaderField) -> str:
     return decoded
 
 
+def skip_leading_header_comments(stream: StringIO, prefixes: tuple[str, ...]):
+    """ 物理行として先頭の空行と説明を消費し、最初のメタ行の位置に戻す。
+    """
+    while True:
+        start = stream.tell()
+        line = stream.readline()
+        if line in ("\n", "\r", "\r\n") or line.lstrip().startswith(prefixes):
+            continue
+        stream.seek(start)
+        return
+
+
 def _declared_values(text: str, options: CsvHeaderOptions, delimiter: str) -> tuple[dict[str, Any], str]:
     """ 先頭説明・項目一覧・本文の順に進み、記載順の規則を一か所で読めるようにする。
     """
     stream = StringIO(text, newline="")
     reader = csv.reader(stream, delimiter=delimiter, skipinitialspace=delimiter == " ", strict=True)
-    start = stream.tell()
-    cells = next(reader, None)
 
-    # 説明行を飛ばすのは先頭だけ。列名行の#を誤って捨てない。
-    while cells is not None and (
-        not cells or any(cells[0].lstrip().startswith(prefix) for prefix in options.comment_prefixes)
-    ):
+    # 説明内の区切り文字や引用符は、そのまま物理行として読み飛ばす。
+    while True:
+        skip_leading_header_comments(stream, options.comment_prefixes)
         start = stream.tell()
         cells = next(reader, None)
+        # CSVで引用された従来の説明行も引き続き読み飛ばす。
+        if cells is None or (cells and not cells[0].lstrip().startswith(options.comment_prefixes)):
+            break
 
     metadata: dict[str, Any] = {}
     for field in options.fields:
@@ -209,11 +221,14 @@ def _dump_fields(metadata: dict[str, Any], options: CsvHeaderOptions, delimiter:
 
 
 def dump_header_text(metadata: dict[str, Any], options: HeaderOptions, delimiter: str) -> str:
-    """ メタを生成して必要な終端を付ける。説明コメントの元配置は保存しない。
+    """ 先頭の説明文、メタ、必要な終端を設定に従って生成する。
     """
-    # 項目ごとの書式を宣言したヘッダはその順序に従い、可変のkey/value方式とは入口を分ける。
     if isinstance(options, CsvHeaderOptions):
-        return _dump_fields(metadata, options, delimiter)
+        # 説明文の行をそのまま使い、最初のメタ項目との境界だけを補う。
+        comment = options.leading_comment_text
+        if comment and not comment.endswith(("\r", "\n")):
+            comment += "\n"
+        return comment + _dump_fields(metadata, options, delimiter)
     if options.row_count is not None and len(metadata) != options.row_count:
         raise SerializationError("CSVメタの件数がrow_countと一致しません")
 

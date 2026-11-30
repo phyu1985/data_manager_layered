@@ -41,9 +41,26 @@ python -m View.storage D:/analysis-data/A --control-directory settings/applicati
 | OSロック | 権利の変更・照合と保存確定などの短い区間 |
 | 一時ガード | 正常終了・通常例外で削除。存在だけで編集中と判断しない |
 
-AnalysisWorkspace.editで編集し、force=Trueで明示的に引き継げる。強制引継ぎは旧プロセスを終了させず、旧セッションの保存と、新所有者情報の削除を拒否する。PIDや経過時間による自動失効は行わない。複数ファイルの一括トランザクションではない。
+`Storage.edit()` が返す `EditHandle` はフォルダの編集権を扱う。`force=True` で引継ぎが成立すると、共有側の所有者が切り替わり、古いハンドルからの保存と新しい所有者情報の削除は拒否される。前の画面の未保存データはその画面に残る。PIDや経過時間による自動失効は行わない。複数ファイルの一括トランザクションではない。
 
 所有者はStorage.editor(path)で確認できる。利用者・端末・PID・開始時刻・セッションIDを記録する。強制終了後に残った所有者情報は、確認と明示的な復旧のために維持する。
+
+## 作業結果を確定して参照専用にする
+
+保存領域のルートやデータグループなど、確定したい既存フォルダを指定する。確定したフォルダと配下はアプリから読み込める。編集開始、ファイルの新規作成・上書き・追記、アプリで行う削除・改名は書込みと同じ扱いになる。
+
+```powershell
+python -m View.storage D:/analysis-data/A工事 --finalize
+python -m View.storage D:/analysis-data/A工事/データグループ1 --finalize
+python -m View.storage D:/analysis-data/A工事/データグループ1 --finalized-status
+python -m View.storage D:/analysis-data/A工事 --unfinalize
+```
+
+GUIでは `python -m examples.storage_locks --gui` を起動し、「確定と参照専用」タブで試せる。ツリーには各フォルダの書込み状態と確定元を表示する。グループ1を確定して配下のデータ1を選ぶと、結果の読み込みは成功し、上書き・新規作成は履歴に拒否理由が出る。続いてA工事を確定し、A工事だけを解除すると、グループ1だけが参照専用に戻る。
+
+Pythonでは `Storage.discover(directory)` で開き、`finalize(directory)`、`unfinalize(directory)`、`finalized_ancestor(path)` を使う。上の例では最後に工事全体を解除しても、グループ1自身の確定は残る。`StorageFinalizedError` に対象パスと確定フォルダが表示される。
+
+状態は管理フォルダの `finalized.json` に保存する。保存と確定の変更は `finalization.guard` で調整するため、確定前に取得したハンドルでも次の保存は拒否される。新規に `Path` などで書込みを行う機能を作る場合は `Storage.write_guard(path)` の中で操作する。フォルダを丸ごと移動・削除する場合は `include_descendants=True` を指定し、移動・改名では移動先も確認する。生のファイル操作を行うツールや、確定を確認する前の旧版アプリにはこの制御は及ばない。共有を利用するアプリをそろえて更新してから確定機能を使う。
 
 ## 単独Repositoryと前提
 
@@ -91,7 +108,7 @@ LockCleanupReportはremovedとremainingを返し、remainingの各項目はpath 
 
 共有利用中は別端末が後からガードを作れるため、常時0件は保証しない。所有者の強制引継ぎは清掃とは別の操作である。
 
-`python -m examples.storage_locks` は、空のフォルダから `Storage` の公開APIを直接実行する。[2] は同じ `.lock` の二重取得とデータ本体への直接操作、[3] は編集者の登録と保存確定時のガードを比較する。[4] は強制引継ぎ、[5] は処理中断時の解放、[6] は残存ガードの清掃、[7] は旧規約からの移行を確認する。出力先を引数で指定すると、管理ファイルやサンプルデータを終了後に見られる。編集中の所有者JSONを手元で確認したいときは `--pause` を指定する。[実行例のコード](../examples/storage_locks.py)
+`python -m examples.storage_locks` は、空のフォルダから `Storage` の公開APIを直接実行する。[2] は同じ `.lock` の二重取得とデータ本体への直接操作、[3] は編集者の登録と保存確定時のガードを比較する。[4] は強制引継ぎ、[5] は処理中断時の解放、[6] は残存ガードの清掃、[7] は旧規約からの移行、[8] はルートとグループ単位の確定・解除を確認する。出力先を引数で指定すると、管理ファイルやサンプルデータを終了後に見られる。編集中の所有者JSONを手元で確認したいときは `--pause` を指定する。[実行例のコード](../examples/storage_locks.py)
 
 ### PySide6でファイルの状態を観察する
 

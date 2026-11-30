@@ -34,7 +34,7 @@ from DataManager.versioning import (
     VersionConverter, VersionedObjectRepository, VersionedRowsRepository, VersionedWaveformRepository,
     VersionedObjectService, VersionedRowsService,
 )
-from DataManager.storage import Storage, EditorInfo, EditSession, EditConflictError, EditRevokedError
+from DataManager.storage import Storage, EditorInfo, EditHandle, EditConflictError, EditRevokedError, StorageFinalizedError
 from DataManager.frames import FrameReader, to_frame, from_frame
 from DataManager.waveform import (
     BinaryWaveformSerializer, HeaderReader, HeaderWriter, WaveformArray, WaveformDecryptError,
@@ -103,9 +103,10 @@ __all__ = [
     "VersionedRowsService",
     "Storage",
     "EditorInfo",
-    "EditSession",
+    "EditHandle",
     "EditConflictError",
     "EditRevokedError",
+    "StorageFinalizedError",
     "LockInfo",
     "LockCleanupIssue",
     "LockCleanupReport",

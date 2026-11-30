@@ -1,6 +1,7 @@
 """ 生データから帳票までの手順。画面表示は通知用関数へ委譲する。
 """
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from math import isfinite
 from pathlib import Path
 from DataManager.storage import Storage
@@ -96,8 +97,10 @@ def run(
     # 2. 加工済みの設定と測定を一式で新規保存する。
     if storage_root is not None:
         Storage.select(storage_root)
-    output_directory.mkdir(parents=True, exist_ok=False)
-    storage = Storage.find(output_directory) or Storage.select(output_directory)
+    storage = Storage.find(output_directory)
+    with storage.write_guard(output_directory) if storage is not None else nullcontext():
+        output_directory.mkdir(parents=True, exist_ok=False)
+    storage = storage or Storage.select(output_directory)
     with storage_session(storage, on_cleanup=on_cleanup):
         data_directory = output_directory / "datasets"
         analysis = AnalysisWorkspace(data_directory / dataset)

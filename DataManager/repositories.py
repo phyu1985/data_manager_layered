@@ -735,7 +735,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             # 既存メタは書き換えず、新しい行だけを追加する。
             needs_separator_newline = self._validate_existing_jsonl_file(target_path, serializer)
 
-            # 完全な最終行でも改行がない場合がある。次のJSONと連結しないよう補う。
+            # 直接追記ではos.replaceがないため、書き込みと同期が終わるまで編集権のガードを保持する。
             with self._commit_guard(target_path) if self._commit_guard is not None else nullcontext():
                 self._append_bytes(target_path, serialized_data_lines, needs_separator_newline)
 

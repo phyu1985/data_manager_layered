@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from io import StringIO
 from typing import Literal
 
 from DataManager.errors import ConfigurationError
@@ -116,6 +117,7 @@ class CsvHeaderOptions:
     """ fieldsの順番でヘッダを読む。項目ごとの書式と、キーなしの値に対応する。
 
     comment_prefixesは最初の項目より前の説明行だけを飛ばす。
+    leading_comment_textは保存時に最初の項目より前へ置く説明文。
     allow_paddingはmeta行の末尾の空CSVセルだけを許容し、本文には作用しない。
     """
 
@@ -123,6 +125,7 @@ class CsvHeaderOptions:
     comment_prefixes: tuple[str, ...] = ()
     allow_padding: bool = False
     empty_as_none: bool = True
+    leading_comment_text: str = ""
 
     def __post_init__(self):
         """ 各項目の検証後に、一覧としての重複と先頭コメントの規則を確認する。
@@ -132,6 +135,10 @@ class CsvHeaderOptions:
             raise ConfigurationError("ヘッダのfieldsは空でない重複のない一覧です")
         if any(not prefix or any(c in prefix for c in "\r\n") for prefix in self.comment_prefixes):
             raise ConfigurationError("コメント記号は改行のない非空文字列です")
+
+        for line in StringIO(self.leading_comment_text, newline=""):
+            if line.rstrip("\r\n") and not line.lstrip().startswith(self.comment_prefixes):
+                raise ConfigurationError("leading_comment_textの各行は空行かcomment_prefixesで始まる説明行を指定してください")
 
 
 @dataclass(frozen=True, init=False)

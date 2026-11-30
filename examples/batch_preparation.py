@@ -51,7 +51,10 @@ def sample(directory: Path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="一覧のSessionを保持し、対象を選んで逐次加工")
+    parser = argparse.ArgumentParser(
+        description="一覧のSessionを保持し、対象を選んで逐次加工",
+        epilog="正常な二件で基本を画面で確認する場合：python -m View.batch_preparation",
+    )
     parser.add_argument("directory", type=Path, nargs="?", help="結果を残す新規出力先")
     arguments = parser.parse_args()
     with example_output(arguments.directory) as directory:

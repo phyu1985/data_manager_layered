@@ -2,6 +2,25 @@
 
 サンプルUseCaseは[BatchPreparationUseCase](../UseCase/batch_preparation.py)である。Filesは一つ、Sessionは対象フォルダごとに一つ保持し、選択・進捗はUseCaseで管理する。
 
+## まず画面で基本の流れを確認する
+
+```powershell
+python -m View.batch_preparation
+```
+
+[専用画面](../View/batch_preparation.py)は正常な二対象だけを使い、失敗・設定変更・グループ管理の再現を含めない。
+
+1. 「1. 一覧を読む」で二対象をSessionへ読む。まだ加工・保存は行わない。
+2. 加工する対象のチェックを選び、「2. 対象を決める」を押す。
+3. 「3. 次の一件を加工して保存」を押す。一押しで一対象だけ進み、入力値・加工後の値・保存したファイルが表へ反映される。
+4. 最後に「1」で保存済みの値を再読できる。未選択の対象には結果ファイルを作らない。
+
+一つのFilesと既存BatchPreparationUseCaseを使い、Viewは選択と結果表示だけを担当する。加工は入力から先頭値を引く処理であり、この例の倍率は1である。保存対象はmeasurements.jsonlだけとなる。小さな人工データを同期処理する学習用の例であり、大量データ向けのワーカーや並列実行は含めない。
+
+引数なしでは一時領域を使い、画面終了後に片付ける。結果を残す場合は `python -m View.batch_preparation outputs/batch-basic` のように、既存の保存領域外の新規フォルダを指定する。失敗・スキップ・外部更新の再確認は、前述のコンソール例で別に確認する。
+
+## コンソール例の処理順
+
 ```mermaid
 flowchart TD
     Load[一つのFilesで一括読込] --> Sessions[パスをキーにSession一覧を保持]
@@ -42,7 +61,7 @@ for directory in batch.selected:
 
 PreparationFiles(root)をUseCaseの生成時に一度作り、load(target, default_settings=...)へ対象を渡す。Filesの内部にある基準フォルダを対象ごとに書き換えない。既存の一対象用load(default_settings=...)も維持している。
 
-保存は同じFilesのsave(session, commit_guard=editing.commit_guard)を呼ぶ。読取Repositoryは共用し、変更ファイルの書込時だけ今回の編集権付きRepositoryを構成する。FilesやSession一覧を作り直す処理ではない。構築時にcommit_guardを固定する従来方式との併用は拒否する。
+保存は同じFilesのsave(session, commit_guard=handle.commit_guard)を呼ぶ。読取Repositoryは共用し、変更ファイルの書込時だけ今回の編集権付きRepositoryを構成する。FilesやSession一覧を作り直す処理ではない。構築時にcommit_guardを固定する従来方式との併用は拒否する。
 
 一覧のSessionは読取スナップショットである。表示後に別端末が更新できるため、実処理時は対象だけの編集権を取得して再読する。条件が変わっていればskippedとし、加工しない。
 
@@ -121,7 +140,3 @@ python -m examples.data_group outputs/data-group
 ```
 
 ファイル保存は一ファイル単位である。グループの編集権は複数ファイルのトランザクションではなく、強制終了後に進捗がrunningのまま残ることもある。実SMB・Linux接続は別途確認が必要である。
-
-## PySide6で対象選択と再反映を確認する
-
-`python -m View.gui_examples` で、一覧からの対象選択とグループのinfo反映を操作できる。[画面の実装](../View/gui_examples.py)は既存UseCaseへ委譲し、対象の加工や管理情報の再反映を画面から確認するための架空例である。実運用の並列実行・共有切断復旧を保証するものではない。

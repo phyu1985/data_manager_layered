@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.model_conversion import ModelBinding, ModelValue
 from DataManager.serializers.csv import CsvSerializer
+from DataManager.serializers.csv_headers import skip_leading_header_comments
 from DataManager.serializers.csv_options import CsvHeaderOptions, CsvOptions
 
 
@@ -31,6 +32,7 @@ class TwoTableCsvSerializer:
         lower_count_field: str = "number",
     ):
         self._upper_options = upper_options or CsvOptions()
+        self._upper_header = upper_header
         self._upper_keys = tuple(field.name for field in upper_header.fields)
         self._lower_keys = tuple(field.name for field in lower_header.fields)
         self._upper_count_field = upper_count_field
@@ -56,6 +58,8 @@ class TwoTableCsvSerializer:
         """ 引用符内の空行を境界とせず、最初の空CSVレコードで二段を分ける。
         """
         stream = StringIO(text, newline="")
+        # 上段の説明文中の空行を、二段の境界から除く。
+        skip_leading_header_comments(stream, self._upper_header.comment_prefixes)
         options = self._upper_options
         reader = csv.reader(
             stream,

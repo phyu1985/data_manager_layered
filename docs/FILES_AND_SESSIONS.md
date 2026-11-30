@@ -13,7 +13,8 @@
 | Files（DataManager） | 保存先とRepositoryの構成。ファイルの不足をどう扱うか、どの項目をどこへ保存するか。 |
 | PreparationSession（DataManager） | 作業フォルダ、設定、入力行、加工結果などの編集値。Repositoryや編集権は持たない。 |
 | AppContext（UseCase） | 起動設定と、次の画面にも渡すSessionへの参照。画面遷移や保存は実行しない。 |
-| PreparationEditor（UseCase） | 今回のSessionとフォルダの編集権。Filesによる保存へ、その権利を渡す。 |
+| EditHandle（DataManager） | `Storage.edit()` で取得した編集権の窓口。`commit_guard()` で保存直前の照合と書き込みを保護する。 |
+| PreparationEditor（UseCase） | 今回のSessionと `EditHandle`。ハンドルの `commit_guard` をFiles経由でRepositoryへ渡す。 |
 | Presets（Domain） | 一回の加工・解析で使う値。UseCaseがSessionから組み立て、処理結果をSessionへ反映する。 |
 
 Filesはモデル一個ごとではなく、前準備フォルダなど、一緒に扱うファイルのまとまりで作る。現在の前準備では、`settings.yaml`、`readings.csv`、`measurements.jsonl` を一つのFilesで扱う。Sessionもその入出力に対応する編集データなのでDataManagerに置き、DataManagerからUseCaseを参照する構造にはしない。

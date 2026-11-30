@@ -68,7 +68,7 @@ def _permission_failure(error: PermissionError, operation: str) -> PermissionErr
     return PermissionError(error.errno, message, error.filename, winerror, error.filename2)
 
 
-def _lock_failure(
+def lock_failure(
     error: PermissionError | portalocker.exceptions.LockException,
     path: Path,
     *,
@@ -196,7 +196,7 @@ def _cleanup_lock_file(path: Path) -> tuple[bool, LockCleanupIssue | None]:
     except FileNotFoundError:
         return False, None
     except portalocker.exceptions.AlreadyLocked as error:
-        detail = _lock_failure(error, path, resources=(str(path),), purpose="cleanup", recorded=True)
+        detail = lock_failure(error, path, resources=(str(path),), purpose="cleanup", recorded=True)
         return False, LockCleanupIssue(path=path, kind="busy", reason=str(detail))
     except portalocker.exceptions.LockException as error:
         return False, LockCleanupIssue(path=path, kind="error", reason=str(error))
@@ -251,7 +251,7 @@ def temporary_lock(
     try:
         stream = cast(TextIOWrapper, lock.acquire())
     except (PermissionError, portalocker.exceptions.LockException) as error:
-        raise _lock_failure(error, path, resources=resources, purpose=purpose, recorded=True) from error
+        raise lock_failure(error, path, resources=resources, purpose=purpose, recorded=True) from error
 
     diagnostic = _lock_info_path(path)
     try:
@@ -312,7 +312,7 @@ def lock_data_file(
         try:
             stream = cast(BinaryIO, stack.enter_context(lock))
         except (PermissionError, portalocker.exceptions.LockException) as error:
-            raise _lock_failure(error, path, resources=(str(path),), purpose=purpose, recorded=False) from error
+            raise lock_failure(error, path, resources=(str(path),), purpose=purpose, recorded=False) from error
         yield stream
 
 
@@ -330,14 +330,11 @@ def lock_file(
     from DataManager.storage import Storage
 
     storage = Storage.find(path.parent)
-    if not read_only:
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-        except PermissionError as error:
-            raise _permission_failure(error, f"保存先のフォルダを準備できません。保存先={path}") from error
-
     if storage is not None:
-        with storage.file_guard(path, timeout_seconds, purpose="read" if read_only else purpose):
+        # 保存先の親の作成から実際の書込みまでを、確定の切替と同じガードで保護する。
+        with storage.file_guard(path, timeout_seconds, purpose="read" if read_only else purpose, read_only=read_only):
+            if not read_only:
+                _create_parent(path)
             yield
         return
 
@@ -349,6 +346,7 @@ def lock_file(
         return
 
     # 単独保存は処理中だけ隣にガードを置き、隠し管理フォルダを増やさない。
+    _create_parent(path)
     with temporary_lock(
         path.with_name(path.name + ".lock"),
         timeout_seconds=timeout_seconds,
@@ -356,6 +354,13 @@ def lock_file(
         purpose=purpose,
     ):
         yield
+
+
+def _create_parent(path: Path):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except PermissionError as error:
+        raise _permission_failure(error, f"保存先のフォルダを準備できません。保存先={path}") from error
 
 
 @contextmanager
@@ -420,7 +425,8 @@ def write_file_atomically(
             os.fsync(stream.fileno())
 
         # 内容を書き出して同期できた場合だけ切り替え、途中までの内容を保存先へ見せない。
-        # 書出しを終えてから、編集権の確認と置換を同じ排他区間で行う。
+        # 呼出側から渡されたcommit_guardは、ここで保存先pathを渡して初めて呼ぶ。
+        # 一時ファイルへ書き出した後に編集権を確認し、os.replaceが戻るまで同じガードを保持する。
         with commit_guard(path) if commit_guard is not None else nullcontext():
             # Windowsの一時的な共有制限は、排他範囲を保ったまま短時間だけ再試行する。
             for attempt in range(6):

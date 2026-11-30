@@ -5,7 +5,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from DataManager.storage import EditSession, Storage
+from DataManager.repositories import ObjectRepository
+from DataManager.storage import EditHandle, Storage
 
 
 class StorageObservation(BaseModel):
@@ -17,6 +18,67 @@ class StorageObservation(BaseModel):
     label: str
     path: Path | None
     content: str
+
+
+class FinalizationDemoResult(BaseModel):
+    """ 画面から読み書きする架空の結果ファイル。
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    revision: int = 0
+
+
+class StorageFinalizationSample:
+    """ 確定範囲とRepositoryによる読み書きを、同じ見本データで確認する。
+    """
+
+    def __init__(self, storage: Storage):
+        self._storage = storage
+        root = storage.root
+        group = root / "データグループ1"
+        self._directories = (root, group, group / "データ1", root / "データグループ2")
+        self._results = ObjectRepository(model=FinalizationDemoResult, base_directory=root, lock_timeout_seconds=0)
+        self._created = 0
+
+        # 各階層に確認用の既存ファイルを置く。上書きと、まだ存在しないファイルの作成を別々に試せる。
+        for directory in self._directories:
+            self._results.save(directory / "結果.json", FinalizationDemoResult())
+
+    @property
+    def directories(self) -> tuple[Path, ...]:
+        return self._directories
+
+    def display_path(self, path: Path) -> str:
+        relative = path.relative_to(self._storage.root)
+        return (Path("A工事") / relative).as_posix()
+
+    def finalized_ancestor(self, directory: Path) -> Path | None:
+        return self._storage.finalized_ancestor(directory)
+
+    def change_finalization(self, directory: Path, *, finalized: bool):
+        # 操作と表示で同じStorageの状態を使う。解除は指定したフォルダ自身にだけ適用される。
+        if finalized:
+            self._storage.finalize(directory)
+        else:
+            self._storage.unfinalize(directory)
+
+    def read_result(self, directory: Path) -> int:
+        return self._results.load(directory / "結果.json").revision
+
+    def overwrite_result(self, directory: Path) -> int:
+        # 読込みは確定後も通る。書込みの可否は通常のRepositoryの保存で判定する。
+        revision = self.read_result(directory) + 1
+        self._results.save(directory / "結果.json", FinalizationDemoResult(revision=revision), overwrite=True)
+        return revision
+
+    def create_result(self, directory: Path) -> Path:
+        # 未作成の親フォルダも含めて試し、確定時には作成前に拒否されることを確認できる。
+        candidate = self._created + 1
+        path = directory / "追加データ" / f"新規-{candidate}.json"
+        self._results.save(path, FinalizationDemoResult())
+        self._created = candidate
+        return path
 
 
 class StorageSample:
@@ -33,13 +95,14 @@ class StorageSample:
         self._target = directory / "work-a" / "notes.txt"
         self._target.parent.mkdir()
         self._target.write_text("最初のサンプルデータ\n", encoding="utf-8")
+        self._finalization = StorageFinalizationSample(self._storage)
 
         # ファイル用ガードと編集権は寿命が独立する。保存確定だけは編集権の内側で保持する。
         self._file = ExitStack()
         self._edit = ExitStack()
         self._commit = ExitStack()
         self._file_held = False
-        self._session: EditSession | None = None
+        self._handle: EditHandle | None = None
         self._committing = False
 
     @property
@@ -47,12 +110,16 @@ class StorageSample:
         return self._storage.root
 
     @property
+    def finalization(self) -> StorageFinalizationSample:
+        return self._finalization
+
+    @property
     def file_held(self) -> bool:
         return self._file_held
 
     @property
     def editing(self) -> bool:
-        return self._session is not None
+        return self._handle is not None
 
     @property
     def committing(self) -> bool:
@@ -73,7 +140,7 @@ class StorageSample:
     def probe_file(self):
         """ 別の窓口から、同じパスを読むためのガードを待たずに試す。
         """
-        with Storage.discover(self._target.parent).file_guard(self._target, timeout=0, purpose="read"):
+        with Storage.discover(self._target.parent).file_guard(self._target, timeout=0, purpose="read", read_only=True):
             pass
 
     def write_direct(self):
@@ -85,7 +152,7 @@ class StorageSample:
     def start_edit(self):
         """ フォルダの所有者登録を作り、次のボタン操作まで残す。
         """
-        self._session = self._edit.enter_context(self._storage.edit(self._target.parent))
+        self._handle = self._edit.enter_context(self._storage.edit(self._target.parent))
 
     def probe_edit(self):
         """ 先に開いた編集と同じフォルダを、別の窓口から開いてみる。
@@ -98,9 +165,9 @@ class StorageSample:
     def begin_commit(self):
         """ 保存確定の区間を観察できるよう、ガード取得後に呼び出し元へ戻る。
         """
-        if self._session is None:
+        if self._handle is None:
             raise ValueError("先にフォルダの編集権を取得してください")
-        self._commit.enter_context(self._session.commit_guard(self._target))
+        self._commit.enter_context(self._handle.commit_guard(self._target))
         self._committing = True
 
     def finish_commit(self):
@@ -127,7 +194,7 @@ class StorageSample:
                 stack.callback(self._edit.close)
                 self._release_commit()
         finally:
-            self._session = None
+            self._handle = None
 
     def close(self):
         # どちらかで解放エラーが起きても、残りの後始末を続ける。

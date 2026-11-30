@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import hashlib
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ from typing import Generic, TypeVar
 from DataManager.encryption import FileProtection
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.file_io import CommitGuard, lock_file, write_file_atomically
-from DataManager.storage import EditSession, Storage
+from DataManager.storage import EditHandle, Storage
 
 Value = TypeVar("Value", covariant=True)
 
@@ -43,7 +43,12 @@ def _working_copy(
 ) -> Generator[Path, None, None]:
     """ エディタへ渡す平文をセッションごとに分離し、終了時に削除する。
     """
-    with TemporaryDirectory(prefix="data-manager-edit-", dir=temporary_directory) as temporary:
+    storage = Storage.find(temporary_directory) if temporary_directory is not None else None
+    # 指定された一時置き場も保存領域内なら、コピーの作成から片付けまで確定を待たせる。
+    with ExitStack() as scope:
+        if storage is not None and temporary_directory is not None:
+            scope.enter_context(storage.write_guard(temporary_directory))
+        temporary = scope.enter_context(TemporaryDirectory(prefix="data-manager-edit-", dir=temporary_directory))
         path = Path(temporary) / name
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "wb") as stream:
@@ -88,7 +93,7 @@ class PlaintextEdit(Generic[Value]):
         password: str | None,
         validate: Callable[[bytes], Value],
         commit_guard: CommitGuard | None,
-        session: EditSession | None,
+        handle: EditHandle | None,
         lock_timeout_seconds: float,
     ):
         """ 原本の照合値と今回の編集に必要な処理を、一つの寿命で保持する。
@@ -100,7 +105,7 @@ class PlaintextEdit(Generic[Value]):
         self._password = password
         self._validate = validate
         self._commit_guard = commit_guard
-        self._session = session
+        self._handle = handle
         self._lock_timeout_seconds = lock_timeout_seconds
         self._closed = False
         self._applied = False
@@ -125,20 +130,23 @@ class PlaintextEdit(Generic[Value]):
         protection.check_password(password)
 
         with ExitStack() as scope:
+            storage = Storage.discover(target.parent) if force and commit_guard is None else Storage.find(target.parent)
             # 呼出側に編集権がある場合はそのガードを使い、二重取得を避ける。
-            session = None
+            handle = None
             if commit_guard is not None:
                 if force:
                     raise ConfigurationError("commit_guardを指定した編集ではforceを使えません")
-            else:
-                storage = Storage.discover(target.parent) if force else Storage.find(target.parent)
-                if storage is not None:
-                    session = scope.enter_context(storage.edit(target.parent, force=force))
-                    commit_guard = session.commit_guard
+            elif storage is not None:
+                handle = scope.enter_context(storage.edit(target.parent, force=force))
+                commit_guard = handle.commit_guard
 
-            # 読取ロックはコピーの取得時だけ保持する。共有の編集権はwith終了まで維持する。
-            original, plaintext = _read_plaintext(target, protection, password, lock_timeout_seconds)
-            working_path = scope.enter_context(_working_copy(target.name, plaintext, temporary_directory))
+            # 別の編集権が渡された場合も、確定済みの原本については編集用コピーを作らない。
+            # 読込みとコピー中だけ保護し、applyでは保存用ガードで再確認する。
+            with storage.write_guard(target) if storage is not None else nullcontext():
+                original, plaintext = _read_plaintext(target, protection, password, lock_timeout_seconds)
+                working_path = scope.enter_context(_working_copy(target.name, plaintext, temporary_directory))
+
+            # 共有の編集権はwith終了まで維持する。
             editing = cls(
                 target,
                 working_path,
@@ -147,7 +155,7 @@ class PlaintextEdit(Generic[Value]):
                 password=password,
                 validate=validate,
                 commit_guard=commit_guard,
-                session=session,
+                handle=handle,
                 lock_timeout_seconds=lock_timeout_seconds,
             )
             try:
@@ -169,8 +177,8 @@ class PlaintextEdit(Generic[Value]):
         """
         if self._closed or self._applied:
             raise RuntimeError("この外部編集は終了しています")
-        if self._session is not None:
-            self._session.check()
+        if self._handle is not None:
+            self._handle.check()
 
     def apply(self) -> Value:
         """ 一度読み取った平文を検証・暗号化し、元ファイルの変更がなければ確定する。

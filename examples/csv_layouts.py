@@ -117,8 +117,9 @@ def sample_c(directory: Path):
 
 
 def sample_d(directory: Path):
-    """ 先頭の説明コメントと、列名行の#を別々に扱う。
+    """ 先頭の説明コメントを指定して保存し、メタと本文を再読込する。
     """
+    leading_comment = "#\n#   これはサンプル\n#"
     # 説明コメントと列名の#を別々に設定する。説明を飛ばす規則を列名全体へ適用しない。
     serializer = CsvSerializer(
         options=CsvOptions(delimiter=";", column_prefix="#"),
@@ -128,6 +129,7 @@ def sample_d(directory: Path):
                 CsvHeaderField.separated('count'),
             ),
             comment_prefixes=("#",),
+            leading_comment_text=leading_comment,
         ),
     )
     source = RowsRepository[dict[str, Any]](
@@ -148,6 +150,7 @@ def sample_d(directory: Path):
     assert document.rows[0]["name"] == "taro"
 
     destination.save_document("d.csv", document)
+    assert (directory / "d.csv").read_text(encoding="utf-8").startswith(leading_comment + "\nversion ")
     assert destination.load_document("d.csv") == document
     print("d.csv", document.metadata, document.rows[0])
 
