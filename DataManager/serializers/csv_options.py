@@ -11,14 +11,49 @@ from DataManager.serializers.text_header import validate_header_separator
 
 
 @dataclass(frozen=True)
+class CsvReadLayout:
+    """ 先頭説明、見出し、区切り線、終端から読み取る表の範囲を定める。
+
+    header_lineは前方照合する列名部分で、末尾の付記は含めない。
+    """
+
+    comment_prefixes: tuple[str, ...] = ()
+    header_line: str | None = None
+    header_separator_char: str | None = None
+    body_end_marker: str | None = None
+
+    def validate(self, *, delimiter: str, header: bool, column_prefix: str):
+        """ 本文の区切りや列名行の設定と両立することを確認する。
+        """
+        if self.header_separator_char is not None:
+            char = self.header_separator_char
+            if not header or len(char) != 1 or char.isspace() or char in ('"', delimiter):
+                raise ConfigurationError("header_separator_charはheader=Trueで区切り文字・引用符・空白以外の1文字を指定してください")
+
+        if self.body_end_marker is not None:
+            marker = self.body_end_marker
+            if not marker or marker != marker.strip() or delimiter in marker or any(c in marker for c in '\r\n"'):
+                raise ConfigurationError("body_end_markerは引用符・区切り文字・改行を含まない終端セルを指定してください")
+
+        # 同じ記号の説明と列名は、明示した列名行で区別する。本文からは推測しない。
+        if any(not prefix or any(c in prefix for c in "\r\n") for prefix in self.comment_prefixes):
+            raise ConfigurationError("comment_prefixesは改行のない非空文字列です")
+
+        if self.header_line is not None:
+            if not header or not self.header_line.strip() or any(c in self.header_line for c in "\r\n"):
+                raise ConfigurationError("header_lineはheader=Trueで改行のない列名行を指定してください")
+        elif header and any(column_prefix.startswith(prefix) for prefix in self.comment_prefixes):
+            raise ConfigurationError("コメントと列名の開始記号が重なる場合はheader_lineを指定してください")
+
+
+@dataclass(frozen=True)
 class CsvOptions:
     """ 一つのテーブルの規則。columnsは見出しの置換にも、列名なし入力にも使う。
 
-    comment_prefixesは先頭説明の記号。header_lineは前方照合する列名部分で、末尾の付記は含めない。
     headerは列名行の有無。column_prefixはその行だけに付き、本文の値には適用しない。
     delimiterはセル、field_separatorは入れ子のキーの区切り。
-    読取専用はcomment_prefixes / header_line / strip_column_names /
-    allow_trailing_empty_columns / empty_as_none / skipinitialspace。by_aliasは出力専用。
+    読取専用はstrip_column_names / allow_trailing_empty_columns / empty_as_none /
+    skipinitialspace / allow_missing_last_column / read。by_aliasは出力専用。
     他の項目は読書き共通。read_options / write_optionsは項目単位の合成ではなく全体の置換。
     """
 
@@ -35,12 +70,10 @@ class CsvOptions:
     by_alias: bool = False
     allow_trailing_empty_columns: bool = False
 
-    # 先頭説明と列名の識別。同じ#始まりでもheader_lineに合う列名は読み飛ばさない。
-    comment_prefixes: tuple[str, ...] = ()
-    header_line: str | None = None
-
-    # 読取時に、引用符の外にあるセル先頭の半角スペースを読み飛ばす。
+    # セル先頭の半角スペースと末尾列の省略を、入力書式に応じて扱う。
     skipinitialspace: bool = False
+    allow_missing_last_column: bool = False
+    read: CsvReadLayout = CsvReadLayout()
 
     def __post_init__(self):
         """ 本文の文法だけを確定する。入力の列数・値は読取時に確認する。
@@ -55,14 +88,11 @@ class CsvOptions:
         if not self.header and self.column_prefix:
             raise ConfigurationError("column_prefixはheader=Trueのときだけ指定してください")
 
-        # 同じ記号の説明と列名は、明示した列名行で区別する。本文からは推測しない。
-        if any(not prefix or any(c in prefix for c in "\r\n") for prefix in self.comment_prefixes):
-            raise ConfigurationError("comment_prefixesは改行のない非空文字列です")
-        if self.header_line is not None:
-            if not self.header or not self.header_line.strip() or any(c in self.header_line for c in "\r\n"):
-                raise ConfigurationError("header_lineはheader=Trueで改行のない列名行を指定してください")
-        elif self.header and any(self.column_prefix.startswith(prefix) for prefix in self.comment_prefixes):
-            raise ConfigurationError("コメントと列名の開始記号が重なる場合はheader_lineを指定してください")
+        self.read.validate(
+            delimiter=self.delimiter,
+            header=self.header,
+            column_prefix=self.column_prefix,
+        )
 
 
 @dataclass(frozen=True)

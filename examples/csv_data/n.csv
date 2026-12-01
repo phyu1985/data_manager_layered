@@ -1,0 +1,10 @@
+Id   :  3
+SystemName: hoge
+version: 3
+
+No  Name     Value   Comment
+---------------------------
+1   Yamada   3.0
+2   Suzuki   32.1    Out
+3   Sato     -12.1   In
+4  **以上**

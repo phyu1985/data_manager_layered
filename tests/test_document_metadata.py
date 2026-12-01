@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
 from DataManager import (
-    ConfigurationError, CsvOptions, CsvKeyValueHeaderOptions, CsvSerializer,
+    ConfigurationError, CsvOptions, CsvKeyValueHeaderOptions, CsvReadLayout, CsvSerializer,
     JSONLLoadOptions, JsonlSerializer, RowsDocument, RowsFileService,
     RowsRepository, SerializationError, VersionConverter, VersionedRowsRepository,
 )
@@ -221,8 +221,10 @@ def test_normal_csv_does_not_acquire_metadata_implicitly(tmp_path: Path):
         options=CsvOptions(
             delimiter=" ",
             column_prefix="# ",
-            comment_prefixes=("#",),
-            header_line="# time value",
+            read=CsvReadLayout(
+                comment_prefixes=("#",),
+                header_line="# time value",
+            ),
         ),
     )
     source = RowsRepository(

@@ -15,15 +15,30 @@
 | empty_as_none | True | 入力の空セルをNoneへ変換 |
 | by_alias | False | モデル出力へserialization_aliasを使用 |
 | allow_trailing_empty_columns | False | 期待列数を超える末尾空セルだけを入力で許容 |
-| comment_prefixes | () | 先頭の説明コメントを読み飛ばす記号 |
-| header_line | None | コメントと区別する列名行の先頭部分 |
 | skipinitialspace | False | 入力セル先頭の引用符外の半角空白を読み飛ばす |
-
-`header_line`は半角空白のずれを許容した前方照合である。列名の後ろの付記は照合対象にせず、引用された列名の内容は保つ。コメントと列名の開始記号が重なるときは必須である。コメント行数を数える必要はない。
+| allow_missing_last_column | False | セルがちょうど1個足りない行に末尾空セルを補う |
+| read | CsvReadLayout() | 読み取る表の範囲を指定 |
 
 delimiterが半角空白なら連続空白を区切りとして扱う。空セルは引用して表現する。その他のdelimiterで空白を読み飛ばす場合はskipinitialspaceを指定する。名前内部や引用符内の空白は保持する。
 
-読取専用はstrip_column_names / empty_as_none / allow_trailing_empty_columns / comment_prefixes / header_line / skipinitialspace、出力専用はby_aliasである。`read_options / write_options`を指定すると共通options全体を置き換える。項目ごとのマージではない。
+読取専用はstrip_column_names / empty_as_none / allow_trailing_empty_columns / skipinitialspace / allow_missing_last_column / read、出力専用はby_aliasである。`read_options / write_options`を指定すると共通options全体を置き換える。項目ごとのマージではない。
+
+### 読み取る表の範囲：CsvReadLayout
+
+| 項目 | 既定値 | 用途 |
+|---|---|---|
+| comment_prefixes | () | 先頭の説明コメントを読み飛ばす記号 |
+| header_line | None | コメントと区別する列名行の先頭部分 |
+| header_separator_char | None | 見出し直後の1行が指定文字の2文字以上の繰り返しなら読み飛ばす |
+| body_end_marker | None | 指定の引用符なしセルが単独または行末にあれば、その行の手前で読取を終える |
+
+`header_line`は半角空白のずれを許容した前方照合である。列名の後ろの付記は照合対象にせず、引用された列名の内容は保つ。コメントと列名の開始記号が重なるときは必須である。コメント行数を数える必要はない。
+
+`n.csv` では `CsvReadLayout(header_separator_char="-", body_end_marker="**以上**")` を `read` に設定する。本文には `delimiter=" "` と `allow_missing_last_column=True` を指定する。先頭レコードの省略された `Comment` は既定の `empty_as_none=True` で `None` になる。
+
+## 桁区切り付き整数
+
+`18,296,325` のような値は、対象の `int` フィールドに `field_validator(mode="before")` を付けて変換できる。カンマ区切りCSVでは `"18,296,325"` と引用して1セルにする。空白区切りCSVでは `18,296,325` をそのまま1セルとして読める。[実行例](../examples/csv_grouped_int.py)は `python -m examples.csv_grouped_int` で確認できる。
 
 ## 項目が既知のメタ：CsvHeaderOptions
 
@@ -82,4 +97,4 @@ count:  2
 - 本文の非空dictはfield_separatorで平坦化する。list・空dict・任意オブジェクトはエラーである。必要なら用途別Serializerで明示的な変換を行う。
 - 末尾delimiterはallow_trailing_empty_columnsで許容できる。非空の余剰セルは捨てない。
 
-実行例：[a〜g](../examples/csv_layouts.py)、[i〜iii_1](../examples/csv_comments.py)、[k](../examples/csv_k.py)、[lとセル空白](../examples/csv_l.py)。特殊なコメントの収集は[CSVコメント](CSV_COMMENTS.md)、二段表は[TwoTable](TWO_TABLE_CSV.md)を参照する。
+実行例：[a〜g](../examples/csv_layouts.py)、[i〜iii_1](../examples/csv_comments.py)、[k](../examples/csv_k.py)、[lとセル空白](../examples/csv_l.py)、[nと区切り線・終端](../examples/csv_n.py)。特殊なコメントの収集は[CSVコメント](CSV_COMMENTS.md)、二段表は[TwoTable](TWO_TABLE_CSV.md)を参照する。

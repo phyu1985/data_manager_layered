@@ -72,10 +72,12 @@ class CsvSerializer:
     ) -> list[str]:
         """ 空一覧でも決められる固定モデルの列だけを取り出す。
         """
+        # 同じ型が親から子へたどる経路に再登場すると、列の展開が終わらない。
         if model_class in ancestor_models:
             raise ConfigurationError("再帰モデルの空CSVには有限のcolumnsを指定してください")
         ancestor_models = ancestor_models | {model_class}
 
+        # 空の表でも、値がある場合と同じ除外設定と出力名で列を組み立てる。
         columns: list[str] = []
         for field_name, field_definition in model_class.model_fields.items():
             if field_definition.exclude is True:
@@ -94,6 +96,7 @@ class CsvSerializer:
                 if len(possible_types) == 1:
                     annotation = possible_types[0]
 
+            # 子モデルは型から列をたどれる。キーや長さが値に依存する型には列の指定が必要。
             if isinstance(annotation, type) and issubclass(annotation, BaseModel):
                 columns.extend(
                     self._columns_for_empty_models(
@@ -136,7 +139,8 @@ class CsvSerializer:
                     )
             flattened_rows.append(flattened_fields)
 
-        # 1行目だけで決めると、後続行にしかない可変キーが保存されず消えてしまう。
+        # 出力列を確定する。列の指定がなければ、後続行にしかないキーも初出順で収める。
+        # 行が空なら、単一モデルの型定義から見出しを作る。
         columns = list(self._write_options.columns or ())
         if self._write_options.columns is None:
             columns = list(dict.fromkeys(key for row in flattened_rows for key in row))
@@ -180,6 +184,7 @@ class CsvSerializer:
     ) -> str:
         """ メタと本文を別々に生成して連結する。どちらの失敗でも保存前に止まる。
         """
+        # メタ付きの書式にはヘッダの宣言が必要。設定漏れでメタを捨てないよう確認する。
         if self._metadata is None:
             if metadata:
                 raise ConfigurationError("CSVメタの保存にはmetadataを構成してください")
@@ -195,8 +200,9 @@ class CsvSerializer:
         """ ヘッダの境界を決めてから表を読む。版変換や業務値の補完は扱わない。
         """
         metadata: dict[str, Any] = {}
-        # 説明だけを先に除き、その後は既存のメタ・表の順で読む。
-        body = self._skip_leading_comments(serialized_text) if self._read_options.comment_prefixes else serialized_text
+        # 表の設定にある先頭説明を先に取り除く。メタの件数や項目名はここでは判定しない。
+        body = self._skip_leading_comments(serialized_text) if self._read_options.read.comment_prefixes else serialized_text
+        # メタの境界はヘッダの設定へ委ね、残ったテキストを列名行から読み始める。
         if self._metadata is not None:
             metadata, body = split_header(body, self._metadata, self._read_options.delimiter)
         # ヘッダを除いた本文だけを表として解釈し、同じ読取結果のメタと組にして返す。
@@ -206,9 +212,10 @@ class CsvSerializer:
         """ 列名部分を前方照合し、付記を除いたCSVの列名宣言を返す。
         """
         options = self._read_options
-        if options.header_line is None:
+        header_line = options.read.header_line
+        if header_line is None:
             return None
-        expected = options.header_line.strip(" ")
+        expected = header_line.strip(" ")
         actual = line.rstrip("\r\n").strip(" ")
 
         # コメント記号の直後の空白は書式として扱い、#nameと# nameを同じ見出しとする。
@@ -233,12 +240,13 @@ class CsvSerializer:
                     delimiter = re.escape(options.delimiter)
                     literal = literal.replace(delimiter, " *" + delimiter + " *")
                 pattern.append(literal)
+        # 一致箇所の後ろに付記があっても、列名として使うのは宣言側の文字列だけ。
         return expected if re.match("".join(pattern), actual) is not None else None
 
     def _skip_leading_comments(self, serialized_text: str) -> str:
         """ 先頭の説明だけを飛ばす。列名行か最初の非コメント行で止める。
         """
-        options = self._read_options
+        prefixes = self._read_options.read.comment_prefixes
         stream = StringIO(serialized_text, newline="")
         while True:
             line = stream.readline()
@@ -248,7 +256,7 @@ class CsvSerializer:
             # #付き列名を説明として捨てない。メタが先なら非コメント行で読み飛ばしを終える。
             if self._match_header_line(line) is not None:
                 return line + stream.read()
-            if not line.strip() or any(line.lstrip().startswith(prefix) for prefix in options.comment_prefixes):
+            if not line.strip() or line.lstrip().startswith(prefixes):
                 continue
             return line + stream.read()
 
@@ -257,6 +265,7 @@ class CsvSerializer:
         """
         self.validate_model_configuration(model_binding)
         options = self._read_options
+        layout = options.read
         delimiter = options.delimiter
 
         # 空行の後ろに列名がある既存書式も読めるよう、先頭の空行だけを取り除く。
@@ -266,7 +275,7 @@ class CsvSerializer:
             first = stream.readline()
 
         # 列名行を照合し、接頭辞や末尾の付記を外して表の読取に備える。
-        if options.header_line is not None:
+        if layout.header_line is not None:
             matched = self._match_header_line(first)
             if matched is None:
                 raise SerializationError("CSVの列名行がheader_lineの列名部分と前方一致しません")
@@ -277,9 +286,12 @@ class CsvSerializer:
                 raise SerializationError("CSVの列名行にcolumn_prefixがありません")
             first = first[len(options.column_prefix):]
 
+        # 見出しの書式だけを整え、残りは改行も含めてCSVパーサーに渡す。
+        # 引用符内の改行を含む行は、パーサーがひとつのレコードとして読む。
         serialized_text = first + stream.read()
+        stream = StringIO(serialized_text, newline="")
         reader = csv.reader(
-            StringIO(serialized_text, newline=""),
+            stream,
             delimiter=delimiter,
             skipinitialspace=options.skipinitialspace or delimiter == " ",
             strict=True,
@@ -299,27 +311,49 @@ class CsvSerializer:
 
             self._validate_columns(columns, field_separator=options.field_separator)
 
-            # セル数を照合し、列の階層を戻してから一件ずつモデルで検証する。
+            # 本文の開始位置を控える。区切り線を飛ばせるのは見出し直後の1行だけ。
             restored_values: list[ModelValue] = []
-            physical_lines = StringIO(serialized_text, newline="").readlines() if delimiter == " " else []
-            for cells in reader:
-                if not cells or (delimiter == " " and cells == [""] and not physical_lines[reader.line_num - 1].strip()):
+            header_end = stream.tell()
+            while True:
+                start = stream.tell()
+                cells = next(reader, None)
+                if cells is None:
+                    break
+
+                # パーサーが消費した範囲から元の表記を取る。引用符付きの境界記号は値として扱う。
+                raw = serialized_text[start:stream.tell()].strip()
+                # 空白区切りでは空白だけの行と、引用した空セル1個の行を元の表記で区別する。
+                if not cells or (delimiter == " " and cells == [""] and not raw):
                     continue
 
-                # 期待列数の内側にある空値は保持し、明示された余剰の末尾空セルだけを除く。
+                # 区切り線と終端は1物理行の指定。引用符内の改行を含むレコードは本文として進める。
+                if "\r" not in raw and "\n" not in raw:
+                    separator = layout.header_separator_char
+                    if start == header_end and separator is not None and len(raw) >= 2 and raw == separator * len(raw):
+                        continue
+                    # 終端行は列数が本文と異なってもよいので、列数を照合する前に判定する。
+                    marker = layout.body_end_marker
+                    if marker is not None and (raw == marker or raw.endswith(delimiter + marker)):
+                        break
+
+                # 列数がずれたときは、設定で許可した末尾だけを補正する。
                 if options.allow_trailing_empty_columns and len(cells) > len(columns):
                     extras = cells[len(columns):]
                     if all(value == "" for value in extras):
                         cells = cells[:len(columns)]
+                elif options.allow_missing_last_column and len(cells) == len(columns) - 1:
+                    # 空白区切りなどで末尾が省略されたら、明示された空セルと同じ扱いにする。
+                    cells.append("")
                 if len(cells) != len(columns):
                     raise SerializationError(f"CSV行{reader.line_num}: 見出しと値の数が異なります")
 
-                # 空白だけの物理行は飛ばすが、値がすべて空の正当なレコードは残す。
+                # 列数がそろってから値を列に対応させ、階層を戻してモデルへ渡す。
                 row_values = {
                     name: None if cell == "" and options.empty_as_none else cell
                     for name, cell in zip(columns, cells)
                 }
                 data = unflatten_fields(row_values, separator=options.field_separator)
+                # フィールドの変換と検証はモデルに委ね、失敗時は入力位置を添える。
                 try:
                     restored_values.append(model_binding.restore_value(data))
                 except (ValidationError, SerializationError) as error:

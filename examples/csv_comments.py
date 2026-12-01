@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from DataManager import CsvHeaderField, CsvHeaderOptions, CsvKeyValueHeaderOptions, CsvOptions, CsvSerializer, RowsDocument, RowsRepository
+from DataManager import CsvHeaderField, CsvHeaderOptions, CsvKeyValueHeaderOptions, CsvOptions, CsvReadLayout, CsvSerializer, RowsDocument, RowsRepository
 from DataManager.serializers.sample_comment_csv import SampleCommentCsvSerializer
 
 SAMPLES = Path(__file__).resolve().parent / "csv_data"
@@ -64,8 +64,10 @@ def sample_iii() -> RowsDocument[dict[str, object], Reading]:
         options=CsvOptions(
             delimiter=" ",
             column_prefix="# ",
-            comment_prefixes=("#",),
-            header_line="# name value",
+            read=CsvReadLayout(
+                comment_prefixes=("#",),
+                header_line="# name value",
+            ),
         ),
     )
     repository = RowsRepository(
@@ -87,8 +89,10 @@ def sample_iii_1() -> RowsDocument[dict[str, object], Reading]:
         options=CsvOptions(
             delimiter=" ",
             column_prefix="# ",
-            comment_prefixes=("#",),
-            header_line="# name value",
+            read=CsvReadLayout(
+                comment_prefixes=("#",),
+                header_line="# name value",
+            ),
         ),
         metadata=CsvHeaderOptions(
             fields=(

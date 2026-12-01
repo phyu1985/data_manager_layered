@@ -14,7 +14,7 @@ from DataManager.repositories import ObjectRepository, RowsRepository
 from DataManager.serializers.csv import CsvSerializer
 from DataManager.serializers.number_count_csv import NumberCountCsvSerializer
 from DataManager.serializers.two_table_csv import TwoTableCsvSerializer
-from DataManager.serializers.csv_options import CsvOptions, CsvKeyValueHeaderOptions, CsvHeaderOptions, CsvHeaderField
+from DataManager.serializers.csv_options import CsvOptions, CsvReadLayout, CsvKeyValueHeaderOptions, CsvHeaderOptions, CsvHeaderField
 from DataManager.serializers.kv import KvOptions, KvSerializer
 from DataManager.serializers.custom_text import CustomTextOptions, CustomTextSerializer
 from DataManager.serializers.block_rows import BlockRow, BlockRowsOptions, BlockRowsSerializer
@@ -72,6 +72,7 @@ __all__ = [
     "RowsRepository",
     "RowsDocument",
     "CsvOptions",
+    "CsvReadLayout",
     "CsvSerializer",
     "NumberCountCsvSerializer",
     "TwoTableCsvSerializer",

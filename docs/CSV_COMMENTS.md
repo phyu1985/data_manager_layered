@@ -11,7 +11,7 @@
 
 ## 行数を指定せず列名へ進む
 
-`CsvOptions(comment_prefixes=("#",), column_prefix="#", header_line="#index name value", delimiter=" ")`のように、列名の先頭を宣言する。先頭説明と空行を飛ばし、header_lineへ合う行を列名として読む。末尾の付記と半角空白のずれは許容する。
+`CsvOptions(column_prefix="#", delimiter=" ", read=CsvReadLayout(comment_prefixes=("#",), header_line="#index name value"))`のように、列名の先頭を宣言する。先頭説明と空行を飛ばし、header_lineへ合う行を列名として読む。末尾の付記と半角空白のずれは許容する。
 
 列名をそのまま採用しないならcolumnsも指定する。コメント記号だけを指定して列名まで捨てる設定は、構成時に拒否する。
 
