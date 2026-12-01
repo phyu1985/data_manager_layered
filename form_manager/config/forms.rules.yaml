@@ -1,0 +1,23 @@
+version: '1'
+filters:
+  # 許可した組み合わせ以外では候補を空にする。
+  - target: address.country
+    allow: []
+    combine: replace
+  - target: address.country
+    when: {address.continent: asia}
+    allow: [jp, cn]
+    combine: replace
+  - target: address.country
+    when: {address.continent: america}
+    allow: [us]
+    combine: replace
+  - target: address.country
+    when: {address.continent: europe}
+    allow: [fr]
+    combine: replace
+ordering:
+  - target: address.country
+    order: [jp, us, fr]
+# この例では部署の候補をPython側から追加する。
+static_choices: []

@@ -1,0 +1,7 @@
+AppForm:
+  address.continent: asia
+  address.country: jp
+  profile.department: sales
+  run_decision: skip
+OtherSettings:
+  timeout: 60
