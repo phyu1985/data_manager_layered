@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from DataManager.analysis_layout import AnalysisLayout, create_analysis_repositories
 from DataManager.file_io import CommitGuard, resolve_file_path
+from DataManager.read_only_inputs import guard_path_change, register_read_only_input
 from DataManager.storage import Storage
 from Domain.models import AnalysisPresets, Settings
 from DataManager.settings_versions import SettingsDocument
@@ -191,9 +192,10 @@ class AnalysisFiles:
                 if not path.exists():
                     continue
                 storage = Storage.find(path.parent)
-                with storage.write_guard(path) if storage is not None else nullcontext():
-                    with self._commit_guard(path) if self._commit_guard is not None else nullcontext():
-                        path.unlink(missing_ok=True)
+                with guard_path_change(path):
+                    with storage.write_guard(path) if storage is not None else nullcontext():
+                        with self._commit_guard(path) if self._commit_guard is not None else nullcontext():
+                            path.unlink(missing_ok=True)
             except Exception as error:
                 error.add_note(f"削除できなかった保存先: {path}")
                 errors.append(error)
@@ -204,10 +206,11 @@ class AnalysisFiles:
 def open_analysis_folder(directory: Path, *, layout: AnalysisLayout | None = None) -> AnalysisFiles:
     """ 旧フォルダを移行元として読み取り専用で開く。配置を内容から推測しない。
     """
-    # 旧フォルダは移行元として開き、以降の保存操作を読取専用のFilesで拒否する。
+    # 必要なファイルがある入力だけを登録する。以降は別のRepositoryからの書込みも拒否する。
     files = AnalysisFiles(directory, layout=layout, read_only=True)
     if not files.exists():
         raise FileNotFoundError(f"指定した配置の解析ファイルが揃っていません: {directory}")
+    register_read_only_input(directory)
     return files
 
 
@@ -221,4 +224,5 @@ def create_analysis_folder(
     """
     if directory.exists() or directory.is_symlink():
         raise FileExistsError(directory)
-    return AnalysisFiles(directory, layout=layout, commit_guard=commit_guard)
+    with guard_path_change(directory):
+        return AnalysisFiles(directory, layout=layout, commit_guard=commit_guard)

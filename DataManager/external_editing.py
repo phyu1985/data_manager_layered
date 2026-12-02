@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager
 import hashlib
 import os
 from pathlib import Path
 import stat
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from typing import Generic, TypeVar
 
 from DataManager.encryption import FileProtection
 from DataManager.errors import ConfigurationError, SerializationError
 from DataManager.file_io import CommitGuard, lock_file, write_file_atomically
+from DataManager.read_only_inputs import guard_path_change
 from DataManager.storage import EditHandle, Storage
 
 Value = TypeVar("Value", covariant=True)
+EditResult = TypeVar("EditResult")
 
 
 class ExternalEditConflictError(SerializationError):
@@ -46,6 +48,7 @@ def _working_copy(
     storage = Storage.find(temporary_directory) if temporary_directory is not None else None
     # 指定された一時置き場も保存領域内なら、コピーの作成から片付けまで確定を待たせる。
     with ExitStack() as scope:
+        scope.enter_context(guard_path_change(temporary_directory if temporary_directory is not None else Path(gettempdir())))
         if storage is not None and temporary_directory is not None:
             scope.enter_context(storage.write_guard(temporary_directory))
         temporary = scope.enter_context(TemporaryDirectory(prefix="data-manager-edit-", dir=temporary_directory))
@@ -110,19 +113,19 @@ class PlaintextEdit(Generic[Value]):
         self._closed = False
         self._applied = False
 
-    @classmethod
+    @staticmethod
     @contextmanager
-    def open(cls,
+    def open(
         target: Path,
         *,
         encrypted: bool,
         password: str | None,
-        validate: Callable[[bytes], Value],
+        validate: Callable[[bytes], EditResult],
         commit_guard: CommitGuard | None = None,
         temporary_directory: Path | None = None,
         lock_timeout_seconds: float = 10,
         force: bool = False,
-    ) -> Generator[PlaintextEdit[Value], None, None]:
+    ) -> Generator[PlaintextEdit[EditResult], None, None]:
         """ 編集権と平文コピーを確保し、applyでのみ原本を更新する。
         """
         target = target.resolve()
@@ -142,12 +145,13 @@ class PlaintextEdit(Generic[Value]):
 
             # 別の編集権が渡された場合も、確定済みの原本については編集用コピーを作らない。
             # 読込みとコピー中だけ保護し、applyでは保存用ガードで再確認する。
-            with storage.write_guard(target) if storage is not None else nullcontext():
+            with storage.write_guard(target) if storage is not None else guard_path_change(target):
                 original, plaintext = _read_plaintext(target, protection, password, lock_timeout_seconds)
                 working_path = scope.enter_context(_working_copy(target.name, plaintext, temporary_directory))
 
             # 共有の編集権はwith終了まで維持する。
-            editing = cls(
+            # 検証関数の戻り値から編集結果の型を決め、実行時に型引数の指定を求めない。
+            editing = PlaintextEdit(
                 target,
                 working_path,
                 original,

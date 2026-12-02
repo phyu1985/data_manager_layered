@@ -7,7 +7,14 @@ from tempfile import TemporaryDirectory
 
 from portalocker.exceptions import LockException
 
-from UseCase.storage import LockCleanupReport, cleanup_storage, configure_storage, set_storage_finalized, storage_finalized_ancestor
+from UseCase.storage import (
+    LockCleanupReport,
+    cleanup_storage,
+    cleanup_storage_finalization_guard,
+    configure_storage,
+    set_storage_finalized,
+    storage_finalized_ancestor,
+)
 
 
 def show_cleanup(phase: str, report: LockCleanupReport, *, always: bool = False):
@@ -33,13 +40,15 @@ def main():
     operation.add_argument("--upgrade", action="store_true", help="全クライアント停止後に旧管理規約を移行")
     operation.add_argument("--control-directory", type=Path, help="初期設定する管理フォルダの相対パス")
     operation.add_argument("--cleanup", action="store_true", help="既存領域の未使用ガードを清掃し、残存理由を表示")
+    operation.add_argument("--cleanup-finalization-guard", action="store_true", help="全クライアント停止中に確定用ガードを削除")
     operation.add_argument("--finalize", action="store_true", help="指定フォルダと配下をアプリで読み取り専用にする")
     operation.add_argument("--unfinalize", action="store_true", help="指定フォルダ自身の確定を解除する")
     operation.add_argument("--finalized-status", action="store_true", help="指定先を読み取り専用にしているフォルダを表示する")
     arguments = parser.parse_args()
     demo = arguments.directory is None
     finalization = arguments.finalize or arguments.unfinalize or arguments.finalized_status
-    if demo and (arguments.cleanup or arguments.upgrade or finalization):
+    cleanup = arguments.cleanup or arguments.cleanup_finalization_guard
+    if demo and (cleanup or arguments.upgrade or finalization):
         parser.error("この操作には対象の保存先を指定してください")
 
     # 通常設定は一時領域でも同じ経路を通す。既存領域の保守には対象を明示する。
@@ -58,8 +67,11 @@ def main():
                 print(f"読み取り専用: 確定フォルダ={ancestor}" if ancestor is not None else f"書込み可能: {directory.resolve()}")
                 return
 
-            if arguments.cleanup:
-                report = cleanup_storage(directory)
+            if cleanup:
+                report = (
+                    cleanup_storage_finalization_guard(directory) if arguments.cleanup_finalization_guard
+                    else cleanup_storage(directory)
+                )
                 show_cleanup("maintenance", report, always=True)
                 if report.remaining:
                     raise SystemExit(1)

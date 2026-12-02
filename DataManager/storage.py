@@ -15,12 +15,14 @@ import json
 import os
 from pathlib import Path
 import socket
+import stat
 from typing import Any, cast
 from uuid import uuid4
 
 import portalocker
 
 from DataManager.errors import ConfigurationError
+from DataManager.read_only_inputs import guard_path_change, read_only_input
 from DataManager.file_io import (
     LockCleanupIssue,
     LockCleanupReport,
@@ -70,6 +72,7 @@ class Storage:
     _PROTOCOL = 2
     _GUARD_COUNT = 32
     _CONTROL_NAME = "application_control"
+    _FINALIZATION_GUARD_NAME = "finalization.guard"
 
     def __init__(self, root: Path):
         # 既存領域を開く。識別ファイルと管理フォルダがそろっていることを確認する。
@@ -151,7 +154,7 @@ class Storage:
             raise ConfigurationError("編集者情報が残っています。所有者と復旧内容を確認してから移行してください")
 
         # 旧ガードをすべて確保してから規約を切り替える。使用中のガードがあれば取得失敗で中断する。
-        with ExitStack() as stack:
+        with guard_path_change(root), guard_path_change(control, include_descendants=True), ExitStack() as stack:
             guards = sorted((control / "guards").glob("*.lock"))
             for guard in guards:
                 stack.enter_context(
@@ -165,19 +168,24 @@ class Storage:
                 )
             write_file_atomically(
                 root / "storage.json",
-                json.dumps(
-                    {
-                        "protocol": cls._PROTOCOL,
-                        "storage_id": storage_id,
-                        **({"control_directory": control_directory} if control_directory != cls._CONTROL_NAME else {}),
-                    },
-                ).encode(
-                    "utf-8",
-                ),
+                (
+                    json.dumps(
+                        {
+                            "protocol": cls._PROTOCOL,
+                            "storage_id": storage_id,
+                            **({"control_directory": control_directory} if control_directory != cls._CONTROL_NAME else {}),
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                    + "\n"
+                ).encode("utf-8"),
             )
 
-        for guard in guards:
-            guard.unlink(missing_ok=True)
+            # OSロックを先に閉じ、アプリ内の書込み登録を保ったまま旧ガードを削除する。
+            stack.close()
+            for guard in guards:
+                guard.unlink(missing_ok=True)
         return cls(root)
 
     @property
@@ -211,18 +219,20 @@ class Storage:
         if control.exists():
             raise ConfigurationError("識別情報なしで管理フォルダが存在します。自動復旧はしません")
 
-        # 識別情報を最後に作り、通常のdiscoverには初期化済みの領域だけを見せる。
-        (control / "guards").mkdir(parents=True)
-        (control / "editors").mkdir()
-        # 実運用では全クライアント停止中に実行する。xモードで既存の定義を置換しない。
-        configuration = {"protocol": cls._PROTOCOL, "storage_id": uuid4().hex}
-        if control != root / cls._CONTROL_NAME:
-            configuration["control_directory"] = control.relative_to(root).as_posix()
-        with descriptor.open("x", encoding="utf-8") as stream:
-            json.dump(configuration, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        return cls(root)
+        with guard_path_change(root), guard_path_change(control, include_descendants=True):
+            # 識別情報を最後に作り、通常のdiscoverには初期化済みの領域だけを見せる。
+            (control / "guards").mkdir(parents=True)
+            (control / "editors").mkdir()
+            # 実運用では全クライアント停止中に実行する。xモードで既存の定義を置換しない。
+            configuration = {"protocol": cls._PROTOCOL, "storage_id": uuid4().hex}
+            if control != root / cls._CONTROL_NAME:
+                configuration["control_directory"] = control.relative_to(root).as_posix()
+            with descriptor.open("x", encoding="utf-8") as stream:
+                json.dump(configuration, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            return cls(root)
 
     @classmethod
     def find(cls, path: Path) -> Storage | None:
@@ -269,7 +279,7 @@ class Storage:
         # ガードを削除すると別端末が別ファイルを開けるため、このファイルは固定で残す。
         self._check_configuration()
         flags = portalocker.LOCK_EX if exclusive else portalocker.LOCK_SH
-        guard = self._control / "finalization.guard"
+        guard = self._control / self._FINALIZATION_GUARD_NAME
         lock = portalocker.Lock(
             str(guard),
             mode="a+b",
@@ -277,7 +287,7 @@ class Storage:
             flags=flags | portalocker.LOCK_NB,
             raise_on_release_error=True,
         )
-        with ExitStack() as stack:
+        with guard_path_change(guard), ExitStack() as stack:
             try:
                 stack.enter_context(lock)
             except (PermissionError, portalocker.exceptions.LockException) as error:
@@ -347,7 +357,7 @@ class Storage:
 
     def _set_finalized(self, directory: Path, *, finalized: bool):
         # 保存が進行中なら完了を待ち、その後に設定を一度に切り替える。
-        with self._finalization_guard(exclusive=True):
+        with guard_path_change(directory), self._finalization_guard(exclusive=True):
             directory = directory.resolve()
             resource = self._resource(directory)
             if finalized and not directory.is_dir():
@@ -370,7 +380,7 @@ class Storage:
         """ 確定状態を確認し、処理中の確定変更を防ぐ。フォルダ一括操作では配下も確認できる。
         """
         path = path.resolve()
-        with self._finalization_guard(timeout=timeout):
+        with guard_path_change(path, include_descendants=include_descendants), self._finalization_guard(timeout=timeout):
             directory = self._finalized_scope(path, include_descendants=include_descendants)
             if directory is not None:
                 raise StorageFinalizedError(f"確定済みフォルダは変更できません。対象={path} / 確定フォルダ={directory}")
@@ -380,6 +390,11 @@ class Storage:
     def snapshot_guard(self, directory: Path) -> Generator[EditHandle | None, None, None]:
         """ 複数ファイルの参照に必要な間、確定状態または既存の編集権で内容を維持する。
         """
+        # 参照用の入力はアプリ内で保護済みなので、既存Storageから読む場合も管理ファイルを開かない。
+        if read_only_input(directory) is not None:
+            yield None
+            return
+
         with self._finalization_guard():
             # 確定済みなら編集権を登録せずに参照できる。解除は参照区間の終了を待つ。
             if self._finalized_scope(directory) is not None:
@@ -387,6 +402,47 @@ class Storage:
                 return
             with self.edit(directory) as handle:
                 yield handle
+
+    def cleanup_finalization_guard(self) -> LockCleanupReport:
+        """ 全クライアント停止中に、確定用の固定ガードを削除する。
+        """
+        path = self._control / self._FINALIZATION_GUARD_NAME
+        try:
+            self._check_configuration()
+            with guard_path_change(path):
+                original = path.lstat()
+                if not stat.S_ISREG(original.st_mode):
+                    return LockCleanupReport(remaining=(
+                        LockCleanupIssue(path=path, kind="unsafe", reason="通常ファイル以外は清掃しません"),
+                    ))
+
+                # 停止漏れによる使用中のガードは削除しない。r+bなので未作成のファイルは作らない。
+                with portalocker.Lock(
+                    str(path),
+                    mode="r+b",
+                    timeout=0,
+                    fail_when_locked=True,
+                    flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
+                    raise_on_release_error=True,
+                ) as stream:
+                    identity = os.fstat(stream.fileno())
+
+                # Windowsではハンドルを閉じてから削除する。取得と削除の間に再起動しないことが保守操作の前提。
+                if not os.path.samestat(original, identity) or not os.path.samestat(identity, path.lstat()):
+                    return LockCleanupReport(remaining=(
+                        LockCleanupIssue(path=path, kind="unsafe", reason="清掃中に対象が差し替えられました"),
+                    ))
+                path.unlink()
+        except FileNotFoundError:
+            return LockCleanupReport()
+        except portalocker.exceptions.AlreadyLocked:
+            return LockCleanupReport(remaining=(
+                LockCleanupIssue(path=path, kind="busy", reason="確定用のガードを使用中です"),
+            ))
+        except (OSError, ConfigurationError, portalocker.exceptions.LockException) as error:
+            kind = "busy" if isinstance(error, PermissionError) and getattr(error, "winerror", None) == 32 else "error"
+            return LockCleanupReport(remaining=(LockCleanupIssue(path=path, kind=kind, reason=str(error)),))
+        return LockCleanupReport(removed=(path,))
 
     def cleanup_guards(self) -> LockCleanupReport:
         """ 管理場所の既知ガードだけを清掃し、使用中・不明な対象は理由とともに残す。
@@ -496,6 +552,13 @@ class Storage:
         except (TypeError, ValueError) as error:
             raise ConfigurationError("編集者情報を解釈できません") from error
 
+    def observe_folder(self, directory: Path) -> tuple[Path | None, EditorInfo | None]:
+        """ 確定元と所有者の記録を、管理用ガードを作らずに読み取る。
+        """
+        # 各JSONは書込み側が原子的に置き換える。監視画面はその時点の記録を表示する。
+        self._check_configuration()
+        return self._finalized_scope(directory), self._read_owner(directory)
+
     def editor(self, directory: Path) -> EditorInfo | None:
         """ 存在だけでロック中と判断せず、短時間の排他中に所有者情報を読む。
         """
@@ -507,53 +570,55 @@ class Storage:
     def edit(self, directory: Path, *, force: bool = False) -> Generator[EditHandle, None, None]:
         """ 対象フォルダの編集権を取得し、終了時は自分の情報だけを片付ける。
         """
-        # 共有管理場所を確認し、今回の編集を識別する所有者情報を作る。
-        # フォルダの相対パスごとに登録するため、親や子の編集権までは取得しない。
-        self._check_configuration()
-        directory = directory.resolve()
-        owner = EditorInfo(
-            self._resource(directory),
-            uuid4().hex,
-            getpass.getuser(),
-            socket.gethostname(),
-            os.getpid(),
-            datetime.now(timezone.utc).isoformat(),
-        )
-
-        # 所有者の確認と登録を同じガード内で行う。空きの確認と登録を分けると、2端末が同時に取得できてしまう。
-        with self.write_guard(directory), self._guard(directory, "editor"):
+        with guard_path_change(directory):
+            # 共有管理場所を確認し、今回の編集を識別する所有者情報を作る。
+            # フォルダの相対パスごとに登録するため、親や子の編集権までは取得しない。
             self._check_configuration()
-            previous = self._read_owner(directory)
-            if previous is not None and not force:
-                raise EditConflictError(
-                    f"編集中です。対象={directory} / 所有者={previous.user}@{previous.host} / "
-                    f"PID={previous.process_id} / 開始={previous.started_at} / 所有者JSON={self._owner_path(directory)}",
-                )
-            # 通常は先行側Aの所有者登録を尊重する。Bがforce=Trueで開いた場合は、ここで
-            # 登録をBへ切り替える。Aのウィンドウや未保存の値はそのまま残り、Aのハンドルは失効する。
-            # Aがすでに保存確定のガードを保持していれば、この所有者の切替は保存が終わるまで待つ。
-            write_file_atomically(self._owner_path(directory), json.dumps(owner.__dict__).encode("utf-8"))
+            directory = directory.resolve()
+            owner = EditorInfo(
+                self._resource(directory),
+                uuid4().hex,
+                getpass.getuser(),
+                socket.gethostname(),
+                os.getpid(),
+                datetime.now(timezone.utc).isoformat(),
+            )
 
-        # ガードを解放してから作業を渡す。編集中に保持するのは対象フォルダの所有者記録で、
-        # 編集を始める別の呼出元はこの記録を見て競合を判定する。
-        guard_path = self._guard_path(directory, "editor")
-        handle = EditHandle(
-            directory,
-            owner,
-            validate=lambda: self._check_token(directory, owner.session_id),
-            guard_key=(self._storage_id, guard_path.name),
-            guard_path=guard_path,
-            check_writable=lambda: self.write_guard(directory),
-        )
-        try:
-            yield handle
-        finally:
-            # 通常終了・例外のどちらも、現在の所有者を同じガード内で読み直す。
-            # 自分のセッションIDが一致する場合だけ消し、引継ぎ先の登録を保護する。
-            with self._guard(directory, "editor"):
-                current = self._read_owner(directory)
-                if current is not None and current.session_id == owner.session_id:
-                    self._owner_path(directory).unlink()
+            # 所有者の確認と登録を同じガード内で行う。空きの確認と登録を分けると、2端末が同時に取得できてしまう。
+            with self.write_guard(directory), self._guard(directory, "editor"):
+                self._check_configuration()
+                previous = self._read_owner(directory)
+                if previous is not None and not force:
+                    raise EditConflictError(
+                        f"編集中です。対象={directory} / 所有者={previous.user}@{previous.host} / "
+                        f"PID={previous.process_id} / 開始={previous.started_at} / 所有者JSON={self._owner_path(directory)}",
+                    )
+                # 通常は先行側Aの所有者登録を尊重する。Bがforce=Trueで開いた場合は、ここで
+                # 登録をBへ切り替える。Aのウィンドウや未保存の値はそのまま残り、Aのハンドルは失効する。
+                # Aがすでに保存確定のガードを保持していれば、この所有者の切替は保存が終わるまで待つ。
+                payload = json.dumps(owner.__dict__, ensure_ascii=False, indent=2) + "\n"
+                write_file_atomically(self._owner_path(directory), payload.encode("utf-8"))
+
+            # ガードを解放してから作業を渡す。編集中に保持するのは対象フォルダの所有者記録で、
+            # 編集を始める別の呼出元はこの記録を見て競合を判定する。
+            guard_path = self._guard_path(directory, "editor")
+            handle = EditHandle(
+                directory,
+                owner,
+                validate=lambda: self._check_token(directory, owner.session_id),
+                guard_key=(self._storage_id, guard_path.name),
+                guard_path=guard_path,
+                check_writable=lambda: self.write_guard(directory),
+            )
+            try:
+                yield handle
+            finally:
+                # 通常終了・例外のどちらも、現在の所有者を同じガード内で読み直す。
+                # 自分のセッションIDが一致する場合だけ消し、引継ぎ先の登録を保護する。
+                with self._guard(directory, "editor"):
+                    current = self._read_owner(directory)
+                    if current is not None and current.session_id == owner.session_id:
+                        self._owner_path(directory).unlink()
 
     def _check_token(self, directory: Path, session_id: str):
         self._check_configuration()

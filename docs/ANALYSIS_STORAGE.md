@@ -62,7 +62,9 @@ system_b = AnalysisLayout(
 
 ## 読取元と保存先
 
-- open_analysis_folderは旧フォルダを読取専用で開く。
+- `open_analysis_folder()` は旧フォルダを読み取り専用で開き、そのフォルダと配下をアプリ終了まで参照用に登録する。解析の入口が別の場合も、起動時に `register_read_only_input(directory)` で登録できる。
+- 登録した入力は、親に保存領域があっても元ファイルを読み取り専用で開く。参照元には `storage.json` やガードを作らない。別のRepositoryから指定しても、書込みや新規フォルダ作成は `ReadOnlyInputError` で拒否する。結果の出力先は参照元の外に置く。
+- 登録はプロセス内で共有する。別端末や別起動でも保護する場合は、それぞれのアプリで同じ入力フォルダを登録する。`python -m examples.analysis_layouts` で参照、書込み拒否、別フォルダへの保存を確認できる。
 - create_analysis_folderは未作成の保存先を構成し、save_initialで初回一式を保存する。
 - 初回後は設定・測定など、更新した対象だけを保存する。
 - 旧版への出力は別パスへ行い、通常の設定ファイルを置き換えない。

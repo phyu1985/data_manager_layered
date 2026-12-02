@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 
 from DataManager.repositories import ObjectRepository
 from DataManager.storage import EditHandle, Storage
+from UseCase.storage_dashboard import StorageFolders
 
 
 class StorageObservation(BaseModel):
@@ -29,12 +30,12 @@ class FinalizationDemoResult(BaseModel):
     revision: int = 0
 
 
-class StorageFinalizationSample:
+class StorageFinalizationSample(StorageFolders):
     """ 確定範囲とRepositoryによる読み書きを、同じ見本データで確認する。
     """
 
     def __init__(self, storage: Storage):
-        self._storage = storage
+        super().__init__(storage, root_name="A工事")
         root = storage.root
         group = root / "データグループ1"
         self._directories = (root, group, group / "データ1", root / "データグループ2")
@@ -49,36 +50,44 @@ class StorageFinalizationSample:
     def directories(self) -> tuple[Path, ...]:
         return self._directories
 
-    def display_path(self, path: Path) -> str:
-        relative = path.relative_to(self._storage.root)
-        return (Path("A工事") / relative).as_posix()
-
-    def finalized_ancestor(self, directory: Path) -> Path | None:
-        return self._storage.finalized_ancestor(directory)
-
-    def change_finalization(self, directory: Path, *, finalized: bool):
-        # 操作と表示で同じStorageの状態を使う。解除は指定したフォルダ自身にだけ適用される。
-        if finalized:
-            self._storage.finalize(directory)
-        else:
-            self._storage.unfinalize(directory)
-
     def read_result(self, directory: Path) -> int:
         return self._results.load(directory / "結果.json").revision
 
     def overwrite_result(self, directory: Path) -> int:
-        # 読込みは確定後も通る。書込みの可否は通常のRepositoryの保存で判定する。
-        revision = self.read_result(directory) + 1
-        self._results.save(directory / "結果.json", FinalizationDemoResult(revision=revision), overwrite=True)
-        return revision
+        # 別の作業窓口として編集権を取る。取得できた場合だけ現在の値を読み直して保存する。
+        with self._storage.edit(directory) as handle:
+            revision = self.read_result(directory) + 1
+            self._writer(handle).save(directory / "結果.json", FinalizationDemoResult(revision=revision), overwrite=True)
+            return revision
 
     def create_result(self, directory: Path) -> Path:
         # 未作成の親フォルダも含めて試し、確定時には作成前に拒否されることを確認できる。
         candidate = self._created + 1
         path = directory / "追加データ" / f"新規-{candidate}.json"
-        self._results.save(path, FinalizationDemoResult())
+        with self._storage.edit(directory) as handle:
+            self._writer(handle).save(path, FinalizationDemoResult())
         self._created = candidate
         return path
+
+    def _writer(self, handle: EditHandle) -> ObjectRepository[FinalizationDemoResult]:
+        # 実際のアプリと同じく、置換直前にも取得した編集権を確認する。
+        return ObjectRepository(
+            model=FinalizationDemoResult,
+            base_directory=self.root,
+            lock_timeout_seconds=0,
+            commit_guard=handle.commit_guard,
+        )
+
+
+def prepare_dashboard_folders(root: Path, stack: ExitStack) -> StorageFinalizationSample:
+    """ 確定済みと編集中を、実際のStorageで比較できる見本を作る。
+    """
+    storage = Storage.initialize(root)
+    sample = StorageFinalizationSample(storage)
+    _, editing, _, finalized = sample.directories
+    stack.enter_context(storage.edit(editing))
+    storage.finalize(finalized)
+    return sample
 
 
 class StorageSample:

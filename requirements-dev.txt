@@ -6,3 +6,4 @@ pandas-stubs>=2.2,<4
 -r requirements-hdf5.txt
 -r requirements-encryption.txt
 -r requirements-gui.txt
+rich>=13,<16

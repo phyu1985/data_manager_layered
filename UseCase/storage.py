@@ -49,6 +49,12 @@ def storage_finalized_ancestor(path: Path) -> Path | None:
     return Storage.discover(path).finalized_ancestor(path)
 
 
+def cleanup_storage_finalization_guard(directory: Path) -> LockCleanupReport:
+    """ 全クライアント停止中に、指定した保存ルートの確定用ガードを削除する。
+    """
+    return Storage(directory).cleanup_finalization_guard()
+
+
 def cleanup_storage(directory: Path) -> LockCleanupReport:
     """ 既存の保存領域を見つけ、安全に清掃できた対象と残存理由を返す。
     """

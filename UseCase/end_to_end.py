@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from math import isfinite
 from pathlib import Path
+from DataManager.read_only_inputs import guard_path_change
 from DataManager.storage import Storage
 from DataManager.analysis_files import AnalysisFiles
 from DataManager.raw_readings import read_raw
@@ -98,8 +99,9 @@ def run(
     if storage_root is not None:
         Storage.select(storage_root)
     storage = Storage.find(output_directory)
-    with storage.write_guard(output_directory) if storage is not None else nullcontext():
-        output_directory.mkdir(parents=True, exist_ok=False)
+    with guard_path_change(output_directory):
+        with storage.write_guard(output_directory) if storage is not None else nullcontext():
+            output_directory.mkdir(parents=True, exist_ok=False)
     storage = storage or Storage.select(output_directory)
     with storage_session(storage, on_cleanup=on_cleanup):
         data_directory = output_directory / "datasets"

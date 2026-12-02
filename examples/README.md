@@ -16,9 +16,11 @@
 | メタ付き文書 | python -m examples.metadata |
 | 版変換とcodec | python -m examples.versioned_codecs |
 | CSVの変則入力 | csv_layouts / csv_comments / csv_l / two_table_csv / number_count_csv |
+| 工事の確定状況・作業者・ログイン状況の一覧 | `python -m View.storage_dashboard` |
 | Storage単体のAPI・編集競合・清掃 | `python -m examples.storage_locks` |
 | Storageのガード、所有者JSON、工事・グループの確定を画面で確認 | `python -m examples.storage_locks --gui` |
 | 配列・波形・HDF5 | array_waveform / hdf5_rows |
+| デバッグ表示の字下げ・モデル表・配列の省略・ログ | `python -m examples.rich_print` |
 
 ## 逐次加工を画面で試す
 
