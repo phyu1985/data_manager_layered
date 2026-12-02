@@ -121,7 +121,7 @@ def edit_text(
     def validate(content: bytes) -> str:
         return content.decode(encoding)
 
-    with PlaintextEdit[str].open(
+    with PlaintextEdit.open(
         path,
         encrypted=encrypted,
         password=password,

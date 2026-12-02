@@ -463,7 +463,7 @@ class RowsRepository(Generic[ModelValue, RepositoryMetadata]):
             document = self._restore_metadata(self._decode_document(content, serializer), self._metadata_binding)
             return document if decode is None else decode(document)
 
-        with PlaintextEdit[RowsDocument[RepositoryMetadata, ModelValue] | EditValue].open(
+        with PlaintextEdit.open(
             target,
             encrypted=self._protection.encrypted,
             password=password,
