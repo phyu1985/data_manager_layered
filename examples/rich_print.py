@@ -56,6 +56,7 @@ def main():
     rows = [{"channel": "CH1", "values": waveform[:2, :3]}]
     print("\n一覧の字下げ表示")
     rich_print.print(measurements=measurements, rows=rows, expand_all=True)
+    rich_print.print()
     print("\n一覧の1行表示")
     rich_print.print(measurements=measurements, expand_all=False)
     rich_print.print(rows=rows, expand_all=False)
@@ -70,7 +71,7 @@ def main():
 
     # 組み込みの print を使う例。出力に失敗しても、差し替えの適用範囲はここまで。
     print("\n組み込み print の一時切り替え")
-    rich_print.install(show_function=True, expand_all=False)
+    rich_print.install(rich_print.PrintOptions(show_function=True, expand_all=False))
     try:
         print(report.peak)
     finally:

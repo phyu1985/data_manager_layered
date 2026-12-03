@@ -4,7 +4,8 @@
 
     rich_print.print(data=data, max_list_length=5)
     rich_print.print(rows=rows, expand_all=False)  # 辞書やモデルの一覧を1行にする。
-    rich_print.install(model_style="table", show_function=True)
+    rich_print.help()
+    rich_print.install(rich_print.PrintOptions(model_style="table", show_function=True))
     print(data=data)
     logger.info(rich_print.format_message(data=data))
     rich_print.uninstall()
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from inspect import formatannotation
 from io import StringIO
 from itertools import islice
@@ -60,29 +61,29 @@ class PrintOptions:
     """
 
     # 名前と補足情報。is_verbose=Falseでは位置・宣言型・配列の補足を省く。
-    is_verbose: bool = True
-    show_function: bool = False
-    show_names: bool = True
-    location_style: str = "dim cyan"
-    model_style: Literal["pretty", "table"] = "pretty"
-    declared_type: bool = False
+    is_verbose: bool = field(default=True, metadata={"description": "位置・宣言型・配列の補足情報を表示する"})
+    show_function: bool = field(default=False, metadata={"description": "呼び出したファイル名・行番号・関数名を表示する（is_verbose=True のとき）"})
+    show_names: bool = field(default=True, metadata={"description": "キーワード引数の名前を値の前に表示する"})
+    location_style: str = field(default="dim cyan", metadata={"description": "呼び出し位置に使う Rich のスタイル"})
+    model_style: Literal["pretty", "table"] = field(default="pretty", metadata={"description": "モデルの表示形式。pretty は階層表示、table は表"})
+    declared_type: bool = field(default=False, metadata={"description": "モデルのフィールドに宣言された型を表示する"})
 
     # コレクションの上限。Noneならその上限を設けない。
-    max_list_length: int | None = 5
-    max_dict_length: int | None = None
-    max_string: int | None = 100
-    max_depth: int | None = 4
+    max_list_length: int | None = field(default=5, metadata={"description": "リストなどに表示する最大要素数。None で上限なし"})
+    max_dict_length: int | None = field(default=None, metadata={"description": "辞書に表示する最大項目数。None で上限なし"})
+    max_string: int | None = field(default=100, metadata={"description": "文字列の表示文字数の上限。None で上限なし"})
+    max_depth: int | None = field(default=4, metadata={"description": "入れ子を展開する深さの上限。None で上限なし"})
     # True は階層を改行と字下げで表示し、False はコレクション全体を1行にまとめる。
-    expand_all: bool = True
-    indent: int = 4
+    expand_all: bool = field(default=True, metadata={"description": "True で字下げ表示、False でコレクションを1行表示"})
+    indent: int = field(default=4, metadata={"description": "字下げ1段あたりの空白数"})
 
     # 配列は NumPy の省略規則を使う。array_compact=False なら全要素を表示する。
-    array_compact: bool = True
-    array_threshold: int = 20
-    array_edgeitems: int = 3
-    array_precision: int = 6
-    array_show_shape: bool = True
-    array_show_dtype: bool = True
+    array_compact: bool = field(default=True, metadata={"description": "大きな NumPy 配列の中央を省略する"})
+    array_threshold: int = field(default=20, metadata={"description": "NumPy 配列の省略表示が始まる要素数のしきい値"})
+    array_edgeitems: int = field(default=3, metadata={"description": "省略した NumPy 配列の各次元で両端に残す要素数"})
+    array_precision: int = field(default=6, metadata={"description": "NumPy 配列に表示する浮動小数点数の精度"})
+    array_show_shape: bool = field(default=True, metadata={"description": "NumPy 配列の形状を表示する"})
+    array_show_dtype: bool = field(default=True, metadata={"description": "NumPy 配列の要素型を表示する"})
 
 
 _original_print = builtins.print
@@ -345,6 +346,18 @@ def format_message(
     output = StringIO()
     Console(file=output, color_system=None, width=100).print(*items, end="", soft_wrap=True)
     return output.getvalue()
+
+
+def help():
+    """ 指定できる表示設定と現在の値を端末に出す。
+    """
+    # PrintOptions のフィールドから案内を作り、設定を増やしたときも一覧へ反映する。
+    lines = ["rich_print のオプション（現在値）"]
+    for option in fields(PrintOptions):
+        value = getattr(_options, option.name)
+        lines.append(f"  {option.name}={value!r}  {option.metadata['description']}")
+    lines.append("補完から指定する場合は PrintOptions(...) を install(...) に渡す。")
+    _original_print("\n".join(lines))
 
 
 def install(options: PrintOptions | None = None, **overrides: Any):
