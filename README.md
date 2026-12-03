@@ -35,6 +35,8 @@ py -3.12 -m venv .venv
 
 形式別の詳細は[CSV](docs/CSV_OPTIONS.md)、[JSONL・KV・BlockRows](docs/FORMAT_OPTIONS.md)、[YAML Rows](docs/YAML_ROWS.md)、[HDF5 Rows](docs/HDF5_ROWS.md)、[波形](docs/WAVEFORM_VERSIONS.md)、[YAMLテンプレート](docs/TEMPLATES_AND_VERSIONS.md)を参照してください。
 
+工事単位の排他と確定後の参照は [PROJECT_STORAGE](docs/PROJECT_STORAGE.md)、文字コードの自動読込・互換出力は [TEXT_ENCODING](docs/TEXT_ENCODING.md) にまとめている。
+
 ## 依存と起動方法
 
 | requirements | 用途 |

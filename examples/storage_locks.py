@@ -76,15 +76,18 @@ def check_file_lock(storage: Storage, target: Path):
     """
     # 同じ保存領域を別インスタンスで開き、後からアクセスする側を用意する。
     guards = storage.control_directory / "guards"
+
     # 同一プロセス内の別インスタンスで競合を再現する。端末間・SMBの動作確認は別途行う。
     other = Storage.discover(target.parent)
     print("\n[2] file_guard() は、同じパスに対応する管理用 .lock を取り合う")
     print(f"    対象 → {target.relative_to(storage.root)}")
+
     # 先行側でガードを保持し、実際のパスと対象ファイルが記録されたJSONを確認する。
     with storage.file_guard(target, timeout=0) as info:
         guard, = guards.glob("file-*.lock")
         assert info.resources == ("work-a/notes.txt",)
         print(f"    取得したガード → {guard.relative_to(storage.root)}")
+
         # 排他中に別ハンドルで読めない環境では、取得側が書き込んだ内容を使って表示する。
         try:
             content = guard.read_text(encoding="utf-8")
@@ -133,15 +136,17 @@ def check_edit(storage: Storage, target: Path, other_directory: Path, *, pause: 
     other = Storage.discover(directory)
     control = storage.control_directory
     print("\n[3] edit() は、同じフォルダの編集権を取り合う")
+
     # 編集権を取ってから待機し、その間に残る所有者JSONとガードの有無を調べる。
-    assert storage.editor(directory) is None
+    assert storage.editor_info(directory) is None
     with storage.edit(directory) as handle:
         owner_file, = (control / "editors").glob("*.json")
+
         # 実ファイルを手元で見たい場合だけ、編集権を維持したままEnterを待つ。
         if pause:
             print(owner_file)
             input("所有者JSONを確認したら Enter を押してください。")
-        owner = other.editor(directory)
+        owner = other.editor_info(directory)
         assert owner == handle.owner
         assert not list((control / "guards").glob("*.lock"))
         print(f"    所有者JSON → {owner_file.relative_to(storage.root)}")
@@ -158,11 +163,11 @@ def check_edit(storage: Storage, target: Path, other_directory: Path, *, pause: 
         except EditConflictError as error:
             assert str(directory) in str(error) and str(owner_file) in str(error)
             print(f"    同じフォルダへの edit() を拒否しました。{error}")
-        assert other.editor(directory) == handle.owner
+        assert other.editor_info(directory) == handle.owner
 
         # 対象フォルダだけを変え、先行側が編集中でも取得できることを比較する。
         with other.edit(other_directory) as other_handle:
-            assert other.editor(other_directory) == other_handle.owner
+            assert other.editor_info(other_directory) == other_handle.owner
             print("    別フォルダの edit() は同時に取得できました")
 
         # checkで権利を確認した後、保存確定の間だけ保持するガードを観察する。
@@ -176,7 +181,7 @@ def check_edit(storage: Storage, target: Path, other_directory: Path, *, pause: 
         assert owner_file.is_file()
 
     # 作業終了後は登録が消え、同じフォルダで後続側が編集を開始できることを確かめる。
-    assert storage.editor(directory) is None and not owner_file.exists()
+    assert storage.editor_info(directory) is None and not owner_file.exists()
     assert target.read_text(encoding="utf-8") == "編集権を確認して保存\n"
     with other.edit(directory) as handle:
         handle.check()
@@ -188,36 +193,46 @@ def check_takeover(storage: Storage, target: Path):
     """
     directory = target.parent
     print("\n[4] edit(force=True) で引き継いだ後は、引継ぎ前の編集者による保存を拒否する")
+
     # Aの編集画面が開いたままの状態を作り、Bが共有側の所有者だけを切り替える。
     original = target.read_text(encoding="utf-8")
     with ExitStack() as old_work:
         old_handle = old_work.enter_context(storage.edit(directory))
         old_handle.check()  # Aは引継ぎが起きる前なら、編集権の確認に通る。
-        # force=Trueでも、保存が使う管理用ガードを取得してから所有者を切り替える。
+
+        # old_handleは担当者AのIDを保持する。Bのforce=Trueは共有の所有者JSONを新しいIDへ
+        # 切り替えるが、Aの処理や手元の値は止めない。保存中なら同じ管理ガードの解放を待つ。
         with Storage.discover(directory).edit(directory, force=True) as new_handle:
             assert new_handle.owner.session_id != old_handle.owner.session_id
-            assert storage.editor(directory) == new_handle.owner
-            # Aがcheck()に通ったことがあっても、Bへの引継ぎ後のcommit_guardでは改めて照合する。
-            # ここではAのwith本体に入る前に失敗し、元ファイルが変わらないことを確認する。
+            assert storage.editor_info(directory) == new_handle.owner
+
             print("    所有者を切り替えました。Aの古いハンドルで保存確定を試します")
             try:
+                # Aの手元のIDを共有の現在の所有者IDと再照合する。Bへ引継ぎ済みなので一致せず、
+                # with本体に入る前にEditRevokedErrorになる。過去のcheck成功は保存権の予約ではない。
                 with old_handle.commit_guard(target):
                     raise AssertionError("失効した権利で保存箇所に到達しました")
             except EditRevokedError:
                 print("    所有者のセッションIDが変わったため、旧 commit_guard() → EditRevokedError")
+
+            # 権利の拒否だけでなく、保存対象そのものも元の内容を保っていることを確認する。
             assert target.read_text(encoding="utf-8") == original
 
             # Aを先に閉じても、Bの所有者登録が残ることを確認する。
+            # 終了時は「自分のIDが現在の所有者か」を確認してから記録を消す。
+            # Aは既に失効しているため、ここでBのJSONを削除してはならない。
             old_work.close()
-            assert storage.editor(directory) == new_handle.owner
+            assert storage.editor_info(directory) == new_handle.owner
             print("    Aの編集を閉じても、Bの所有者登録は残ります")
 
             # 引継ぎ先の権利で同じデータを保存し、内容が更新されたことを確認する。
+            # BのIDは共有記録と一致するため保存区間へ入れる。このwith中は所有者の切替も待たせ、
+            # IDの確認直後に別端末へ権利が移ってから書き込む、という隙間を作らない。
             with new_handle.commit_guard(target):
                 target.write_text("引継ぎ後の保存\n", encoding="utf-8")
             assert target.read_text(encoding="utf-8") == "引継ぎ後の保存\n"
             print("    Bのハンドルでは保存に成功しました")
-    assert storage.editor(directory) is None
+    assert storage.editor_info(directory) is None
 
 
 def check_interruption(storage: Storage, target: Path):
@@ -231,7 +246,7 @@ def check_interruption(storage: Storage, target: Path):
     # 後始末を試すため、両方の取得に成功したことを確認してから、内側のwithで中断する。
     try:
         with storage.edit(directory) as handle:
-            assert storage.editor(directory) == handle.owner
+            assert storage.editor_info(directory) == handle.owner
             with storage.file_guard(target, timeout=0):
                 assert len(list(guards.glob("file-*.lock"))) == 1
                 print("    所有者JSONと .lock の両方を確認。ここで DemoInterrupted を発生させます")
@@ -239,7 +254,7 @@ def check_interruption(storage: Storage, target: Path):
     except DemoInterrupted:
         # 両方のwithを抜けた後で、ガードファイルと所有者登録の両方が消えたか確認する。
         assert not list(guards.glob("file-*.lock"))
-        assert storage.editor(directory) is None
+        assert storage.editor_info(directory) is None
         print("    例外で with を抜けると、.lock と所有者登録が解放されました")
     else:
         raise AssertionError("中断が実行されませんでした")
@@ -256,6 +271,7 @@ def check_cleanup(storage: Storage, target: Path):
     """
     print("\n[6] cleanup_guards() は、使用中のガードを残して既知の残存ガードを回収する")
     guards = storage.control_directory / "guards"
+
     # 清掃対象として、取得中・既知名で未取得・規約外の3種類を同じ場所にそろえる。
     with storage.edit(target.parent) as handle:
         with storage.file_guard(target, timeout=0):
@@ -272,14 +288,15 @@ def check_cleanup(storage: Storage, target: Path):
             assert report.removed == (leftover,) and not leftover.exists()
             assert {item.path: item.kind for item in report.remaining} == {active: "busy", unknown: "unsafe"}
             assert active.is_file() and unknown.is_file()
-            assert storage.editor(target.parent) == handle.owner
+            assert storage.editor_info(target.parent) == handle.owner
             print(f"    削除 → {leftover.name}")
             for item in report.remaining:
                 print(f"    残存 → {item.path.name} ({item.kind})")
             print("    フォルダの所有者JSONも残っています")
+
     # 使用中だったガードが消えるのは、清掃時ではなく、この作業を閉じた時点だと確認する。
     assert not active.exists()
-    assert storage.editor(target.parent) is None
+    assert storage.editor_info(target.parent) is None
     print("    使用中だったガードは正常終了時に消えます。規約外の見本は残します")
 
 
@@ -287,6 +304,7 @@ def check_upgrade(root: Path):
     """ サンプル専用の旧管理情報を移行し、領域IDとデータを保持することを確認する。
     """
     print("\n[7] upgrade() は、サンプル用の旧規約を現在の規約へ移行する")
+
     # 移行前後を比較するため、旧規約の識別ファイル・旧ガード・データを別領域に用意する。
     legacy = root / "legacy"
     guards = legacy / "application_control" / "guards"
@@ -327,6 +345,8 @@ def check_finalized(storage: Storage, target: Path, other_directory: Path):
 
     # 先に開いていた編集でも、別の窓口が確定してからは保存できない。
     with storage.edit(group) as handle:
+        # finalized.jsonへgroupを登録する。取得済みhandleは消さないが、commit_guardが
+        # 現在の確定状態も照合するため、古い画面からの保存も拒否される。
         peer.finalize(group)
         try:
             with handle.commit_guard(target):

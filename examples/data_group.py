@@ -18,7 +18,7 @@ def sample(directory: Path):
 
     # ここからグループ全体の編集期間。同じ権利を一覧の読込・加工・解析・管理情報の保存へ渡す。
     with DataGroupUseCase.open(group_directory, settings) as group:
-        assert storage.editor(group_directory) is not None
+        assert storage.editor_info(group_directory) is not None
         try:
             # 同じグループを別の操作として開き、配下の処理に入る前に拒否されることを確認する。
             with DataGroupUseCase.open(group_directory, settings):
@@ -74,10 +74,10 @@ def sample(directory: Path):
             assert group.load_info().datasets[session.directory.name].measurement_ids == tuple(
                 row.measurement_id for row in session.measurements
             )
-        assert storage.editor(group_directory) is not None
+        assert storage.editor_info(group_directory) is not None
 
     # 外側のwithを抜けた時点でグループの権利を解放する。対象ごとの処理完了では解放しない。
-    assert storage.editor(group_directory) is None
+    assert storage.editor_info(group_directory) is None
     assert not list((directory / "application_control" / "editors").glob("*.json"))
     print("グループ終了時に編集権を解放しました")
     print("管理情報:", group_directory / "management")

@@ -29,8 +29,8 @@ def find_storage_root(directory: Path) -> Path | None:
     return storage.root if storage is not None else None
 
 
-def storage_editor(directory: Path) -> EditorInfo | None:
-    return Storage.discover(directory).editor(directory)
+def storage_editor_info(directory: Path) -> EditorInfo | None:
+    return Storage.discover(directory).editor_info(directory)
 
 
 def set_storage_finalized(directory: Path, *, finalized: bool):

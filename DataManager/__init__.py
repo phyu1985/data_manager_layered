@@ -10,7 +10,7 @@ from DataManager.serializers.hdf5_rows import Hdf5RowsSerializer
 from DataManager.serializers.arrays import ArrayDumpOptions, ArrayValue, NpzArraySerializer
 from DataManager.waveform_models import WaveformDocument, WaveformModelCodec
 from DataManager.file_io import LockCleanupIssue, LockCleanupReport, LockInfo, cleanup_lock_files, lock_directory
-from DataManager.read_only_inputs import ReadOnlyInputError, register_read_only_input
+from DataManager.read_only_inputs import ReadOnlyInputError, register_path_read_only
 from DataManager.repositories import ObjectRepository, RowsRepository
 from DataManager.serializers.csv import CsvSerializer
 from DataManager.serializers.number_count_csv import NumberCountCsvSerializer
@@ -105,7 +105,7 @@ __all__ = [
     "VersionedRowsService",
     "Storage",
     "ReadOnlyInputError",
-    "register_read_only_input",
+    "register_path_read_only",
     "EditorInfo",
     "EditHandle",
     "EditConflictError",

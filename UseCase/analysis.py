@@ -171,7 +171,7 @@ class AnalysisWorkspace:
             yield saved
             return
 
-        with self._storage.snapshot_guard(self._directory) as handle:
+        with self._storage.read_files_guard(self._directory) as handle:
             saved = self._files.load().presets
             if handle is not None:
                 handle.check()

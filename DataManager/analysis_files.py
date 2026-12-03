@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from DataManager.analysis_layout import AnalysisLayout, create_analysis_repositories
 from DataManager.file_io import CommitGuard, resolve_file_path
-from DataManager.read_only_inputs import guard_path_change, register_read_only_input
+from DataManager.read_only_inputs import guard_path_change, register_path_read_only
 from DataManager.storage import Storage
 from Domain.models import AnalysisPresets, Settings
 from DataManager.settings_versions import SettingsDocument
@@ -210,7 +210,7 @@ def open_analysis_folder(directory: Path, *, layout: AnalysisLayout | None = Non
     files = AnalysisFiles(directory, layout=layout, read_only=True)
     if not files.exists():
         raise FileNotFoundError(f"指定した配置の解析ファイルが揃っていません: {directory}")
-    register_read_only_input(directory)
+    register_path_read_only(directory)
     return files
 
 

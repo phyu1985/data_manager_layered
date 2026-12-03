@@ -365,11 +365,11 @@ class VersionedObjectRepository(Generic[DocumentValue]):
             templates_by_version=self._templates_by_version,
         )
 
-    def load(self, path: str | Path, *, password: str | None = None) -> DocumentValue:
+    def load(self, path: str | Path, *, encoding: str | None = None, password: str | None = None) -> DocumentValue:
         """ 生の項目を辞書で読み、現在版へcastしてからcodecで復元する。
         """
         # ファイル直下から版を判別し、cast用の内部キーにも記録する。
-        source = self._repository.load(path, password=password)
+        source = self._repository.load(path, encoding=encoding, password=password)
         source[self._converter.version_field] = self._version_fields.read(source)
 
         # 旧キーを使うcastを終えてから、管理キーを現在の内部名へ揃える。
@@ -383,6 +383,9 @@ class VersionedObjectRepository(Generic[DocumentValue]):
         *,
         target_version: int | None = None,
         overwrite: bool = False,
+        existing_encoding: str | None = None,
+        template_encoding: str | None = None,
+        encoding: str | None = None,
         password: str | None = None,
     ):
         """ 現在値をcodecで辞書化し、保存版へcastして出力する。
@@ -410,6 +413,9 @@ class VersionedObjectRepository(Generic[DocumentValue]):
             merge_existing=False,
             preserve_existing_comments=True,
             template_name=template,
+            existing_encoding=existing_encoding,
+            template_encoding=template_encoding,
+            encoding=encoding,
             password=password,
         )
 
@@ -559,6 +565,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
     def edit_external(self,
         path: str | Path,
         *,
+        encoding: str | None = None,
         password: str | None = None,
         force: bool = False,
         temporary_directory: Path | None = None,
@@ -568,6 +575,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         return self._repository.edit_external(
             path,
             decode=self._decode_document,
+            encoding=encoding,
             password=password,
             force=force,
             temporary_directory=temporary_directory,
@@ -587,11 +595,12 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         path: str | Path,
         *,
         row_slice: slice | None = None,
+        encoding: str | None = None,
         password: str | None = None,
     ) -> list[ModelValue]:
         """ 全体の版変換後に指定行を返す。メタも必要ならload_documentを使う。
         """
-        return self.load_document(path, row_slice=row_slice, password=password).rows
+        return self.load_document(path, row_slice=row_slice, encoding=encoding, password=password).rows
 
     @overload
     def load_document(self,
@@ -599,6 +608,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         *,
         metadata_model: type[OtherMetadata],
         row_slice: slice | None = None,
+        encoding: str | None = None,
         password: str | None = None,
     ) -> RowsDocument[OtherMetadata, ModelValue]:
         ...
@@ -608,6 +618,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         path: str | Path,
         *,
         row_slice: slice | None = None,
+        encoding: str | None = None,
         password: str | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue]:
         ...
@@ -617,6 +628,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         *,
         metadata_model: type[OtherMetadata] | None = None,
         row_slice: slice | None = None,
+        encoding: str | None = None,
         password: str | None = None,
     ) -> RowsDocument[MetadataValue, ModelValue] | RowsDocument[OtherMetadata, ModelValue]:
         """ 文書全体のcastを終えてから行を選び、メタと一緒に返す。
@@ -625,7 +637,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         normalize_row_slice(row_slice, 0)
 
         # castは件数や他の行を参照できるため、部分読取を変換前へ押し込まない。
-        document = self._decode_document(self._repository.load_document(path, password=password))
+        document = self._decode_document(self._repository.load_document(path, encoding=encoding, password=password))
         selection = normalize_row_slice(row_slice, len(document.rows))
         selected = RowsDocument(metadata=document.metadata, rows=document.rows[selection])
         if metadata_model is None:
@@ -639,6 +651,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         path: str | Path,
         *,
         chunk_size: int = 1000,
+        encoding: str | None = None,
         password: str | None = None,
     ) -> Generator[RowsDocument[MetadataValue, ModelValue], None, None]:
         """ castが参照する全体を保持し、現在版へ変換してから分割する。
@@ -647,7 +660,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
             raise ValueError("chunk_sizeには正の整数を指定してください")
 
         # castは他の行や件数も参照できるため、全体の変換が済んだ現在モデルを分割する。
-        document = self.load_document(path, password=password)
+        document = self.load_document(path, encoding=encoding, password=password)
         for start in range(0, len(document.rows), chunk_size):
             yield RowsDocument(metadata=document.metadata, rows=document.rows[start:start + chunk_size])
 
@@ -655,6 +668,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         path: str | Path,
         update: Callable[[RowsDocument[MetadataValue, ModelValue]], RowsDocument[MetadataValue, ModelValue]],
         *,
+        encoding: str | None = None,
         password: str | None = None,
     ):
         """ 現在モデルを変更し、元の保存版へ戻すまで同じロックで保護する。
@@ -671,9 +685,15 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
             return self._encode_document(update(current), version)
 
         # 読取からcast・変更・保存までを、元のRepositoryの一つのロックで保護する。
-        self._repository.update_document(path, convert_and_update, password=password)
+        self._repository.update_document(path, convert_and_update, encoding=encoding, password=password)
 
-    def append(self, path: str | Path, rows: Iterable[ModelValue], *, password: str | None = None):
+    def append(self,
+        path: str | Path,
+        rows: Iterable[ModelValue],
+        *,
+        encoding: str | None = None,
+        password: str | None = None,
+    ):
         """ 元の保存版を保って行を追加する。全件の変換と保存を一つのロックで保護する。
         """
         added = list(rows)
@@ -682,6 +702,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         self.update_document(
             path,
             lambda document: RowsDocument(metadata=document.metadata, rows=[*document.rows, *added]),
+            encoding=encoding,
             password=password,
         )
 
@@ -692,6 +713,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         overwrite: bool = False,
         target_version: int | None = None,
         metadata: MetadataValue | None = None,
+        encoding: str | None = None,
         password: str | None = None,
     ):
         """ 行一覧を全件保存する。省略したメタはcodecの現在モデルで補う。
@@ -708,6 +730,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
             RowsDocument(metadata=metadata, rows=list(rows)),
             overwrite=overwrite,
             target_version=target_version,
+            encoding=encoding,
             password=password,
         )
 
@@ -718,6 +741,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         target_version: int | None = None,
         overwrite: bool = False,
         metadata_by_alias: bool = False,
+        encoding: str | None = None,
         password: str | None = None,
     ):
         """ 現在文書をcodecで辞書化し、メタと行を一緒にdowncastして保存する。
@@ -731,7 +755,7 @@ class VersionedRowsRepository(Generic[MetadataValue, ModelValue]):
         converted = self._encode_document(current_document, version)
 
         # 変換済みの文書だけを元のRepositoryへ渡し、排他と原子的保存を委譲する。
-        self._repository.save_document(path, converted, overwrite=overwrite, password=password)
+        self._repository.save_document(path, converted, overwrite=overwrite, encoding=encoding, password=password)
 
 
 class VersionedWaveformRepository(Generic[MetadataValue]):

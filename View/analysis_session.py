@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QPushButton, QS
 
 from UseCase.analysis import AnalysisWorkspace
 from UseCase.sample_analysis_session import AnalysisSession, CalculateAnalysis, DemoContext, SaveReview, prepare
-from UseCase.storage import EditConflictError, EditRevokedError, storage_editor
+from UseCase.storage import EditConflictError, EditRevokedError, storage_editor_info
 
 _WORK_ERRORS = (OSError, ValueError, LockException, EditRevokedError)
 
@@ -163,7 +163,7 @@ class AnalysisWindow(QMainWindow):
         try:
             with ExitStack() as pending:
                 presets = pending.enter_context(self._workspace.edit())
-                owner = storage_editor(self._workspace.directory)
+                owner = storage_editor_info(self._workspace.directory)
                 if owner is None:
                     raise EditRevokedError("編集権の登録を確認できません")
                 self._context.analysis = AnalysisSession(presets=presets)

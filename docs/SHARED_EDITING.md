@@ -1,146 +1,73 @@
-# 保存領域と共有編集
+# Storageクラス
 
-全端末から到達できる共通の保存ルートを一度設定する。各端末はデータの親をたどってルート直下の `storage.json` を見つけ、そこに記録された同じ管理フォルダを使う。
+`Storage` は、共有フォルダを使うアプリ同士で **「誰が編集中か」「ファイルを読む・書く順番」「どのフォルダが確定済みか」** を管理する。
 
-引数なしの `python -m View.storage` は、一時フォルダで保存領域の初期設定を試す。実際の共有先を設定するときはパスを指定する。
-
-```powershell
-python -m View.storage D:/analysis-data
-python main.py D:/analysis-data/run01
-```
-
-初回設定を含めるなら`python main.py D:/analysis-data/run01 --storage-root D:/analysis-data`も使える。PythonからはStorage.selectで選択する。既存領域の配下を指定すると親領域を再利用し、未設定の解析編集はエラーにする。
+## 1. どこに何を置くか
 
 ```text
-analysis-data/
-├── storage.json
+D:/analysis-data/
+├── storage.json                  保存領域のIDと管理フォルダの場所
 ├── application_control/
-│   ├── guards/     保存・権利確認の短い区間を保護
-│   └── editors/    対象ごとの編集所有者
-├── run01/
-└── run02/
+│   ├── editors/                  フォルダごとの編集中の利用者・端末など
+│   ├── guards/                   ファイルの読み書きや保存直前の照合に使う .lock
+│   ├── finalized.json            確定したフォルダの一覧
+│   └── finalization.guard        書込みと確定・解除を同時に進めないためのファイル
+└── run01/                        解析データ
 ```
 
-`storage.json` は保存領域の識別情報として、編集やガードの清掃が終わった後も残る。障害調査や実行例で `application_control` の場所を確認するときは、読み取り専用プロパティ `storage.control_directory` を使える。
+`storage.root` は保存ルート、`storage.control_directory` は管理フォルダを返す。管理フォルダを変える場合は、初回の `initialize()` に `control_directory="settings/application_control"` のような相対パスを渡す。
 
-保存領域IDと相対パスで対象を識別する。ガードはfile用32個・editor用32個の固定枠へ割り当て、数千の解析フォルダを再帰走査しない。同じ枠を使う操作だけが短時間直列化され、別データの編集は並行できる。大小文字だけが違う対象名は避ける。
+## 2. 保存領域を開く
 
-管理フォルダを別の場所に置く場合は、初期設定時に保存ルートからの相対パスを指定する。
+上の構成で `D:/analysis-data/run01` を渡す場合を例にする。
 
-```powershell
-python -m View.storage D:/analysis-data/A --control-directory settings/application_control
-```
+| API | 動き |
+| --- | --- |
+| `Storage(root)` | 指定フォルダの直下に `storage.json` が必要。上の例では `D:/analysis-data` を渡す。 |
+| `Storage.find(path)` | 指定先から親へ探す。`run01` からは `D:/analysis-data` が見つかる。どこにもなければ `None`。 |
+| `Storage.discover(path)` | `find()` と同じ方法で探す。どこにもなければ設定エラーにする。 |
+| `Storage.select(path)` | 指定先か親に設定があれば再利用する。どこにもなければ、指定先を初期化する。 |
+| `Storage.initialize(root)` | 指定先に保存領域を作る。指定先が設定済みなら再利用し、親の保存領域の中に新規作成しようとするとエラーにする。 |
 
-この場合、`A/storage.json` に `"control_directory": "settings/application_control"` が記録される。既存の識別ファイルに項目がなければ、これまでどおりルート直下の `application_control` を使う。設定済みの場所を違うパスで初期化し直すとエラーになる。管理パスを指定した領域は、対応版へ全クライアントを更新してから使う。
+## 3. 閲覧・編集・確定
 
-## 編集権と一時ロック
+| やりたいこと | 使う入口 | 管理フォルダ内で起きること |
+| --- | --- | --- |
+| 保存済みの解析結果を読む | `AnalysisWorkspace.load()` | Repositoryが各ファイルを読む間、`guards/file-*.lock` を保持する。編集可能なフォルダでは、一式を読み終えるまで所有者JSONも作る。 |
+| 編集を始める | `AnalysisWorkspace.edit()` または `storage.edit(directory)` | `guards/editor-*.lock` を取って `editors/<対象のID>.json` を作る。登録後は `.lock` を解放し、編集中は所有者JSONを残す。 |
+| 保存する | `save_settings()` など | `file-*.lock` を取って保存を進め、置き換える直前に `commit_guard()` が `editor-*.lock` を取る。保存後は両方を解放する。 |
+| 編集を終える | 編集の `with` を抜ける | `editor-*.lock` を取り直し、同じ編集者の登録が残っていれば自分の所有者JSONを削除する。 |
+| 確定する・解除する | `storage.finalize(directory)` / `storage.unfinalize(directory)` | 管理フォルダ直下の `finalization.guard` をロックし、`finalized.json` に指定フォルダの相対パスを追加・削除する。処理後はOSロックを解放し、両ファイルは残る。 |
 
-| 対象 | 期間・解除 |
-|---|---|
-| 編集権 | edit開始から終了まで。所有者JSONとセッションIDで判断 |
-| OSロック | 権利の変更・照合と保存確定などの短い区間 |
-| 一時ガード | 正常終了・通常例外で削除。存在だけで編集中と判断しない |
+`file-*.lock` と `editor-*.lock` は `guards/` に置かれ、通常は解放時に対応する診断JSONとともに消える。たとえば `D:/analysis-data/run01` を確定すると、既定の構成では `D:/analysis-data/application_control/finalized.json` に `"run01"` が加わる。その結果、`run01` と配下への更新が拒否される。親や子を個別に確定した記録は、`run01` だけを解除しても残る。
 
-`Storage.edit()` が返す `EditHandle` はフォルダの編集権を扱う。`force=True` で引継ぎが成立すると、共有側の所有者が切り替わり、古いハンドルからの保存と新しい所有者情報の削除は拒否される。前の画面の未保存データはその画面に残る。PIDや経過時間による自動失効は行わない。複数ファイルの一括トランザクションではない。
+Repositoryを自分で組み立てるときは `commit_guard=handle.commit_guard` を渡す。保存直前に所有者JSONを照合し、別端末に引継ぎ済みなら保存を拒否する。
 
-所有者はStorage.editor(path)で確認できる。利用者・端末・PID・開始時刻・セッションIDを記録する。強制終了後に残った所有者情報は、確認と明示的な復旧のために維持する。
+## 4. ファイル操作と状態表示に使うAPI
 
-## 作業結果を確定して参照専用にする
+| API | 使う場面と動き |
+| --- | --- |
+| `file_guard(path, timeout=...)` | Repositoryを使わず `Path.read_bytes()` などで読む場合に使う。対象の `.lock` を取ってから処理し、使用中なら指定時間だけ待ち、時間内に取れなければ例外になる。読込みは `read_only=True` を渡す。Repositoryは読み書きの際に自動で取得する。 |
+| `write_guard(path)` | `Path.write_text()` や `Path.unlink()` を直接使う前に入る。確定済みや参照用の入力への変更を拒否し、書込みが始まった後は `finalize()`・`unfinalize()` を待たせる。フォルダごと削除・移動するときは `include_descendants=True` で配下も調べる。 |
+| `read_files_guard(directory)` | 同じフォルダの複数ファイルを一式で読む。たとえば `settings.yaml` と `measurements.jsonl` を続けて読む間に、別端末の編集で内容が切り替わるのを防ぐ。`AnalysisWorkspace.load()` が使う。編集可能なら読む間だけ編集権を取り、確定済みなら読む間は確定解除を待たせる。 |
+| `finalized_ancestor(path)` | 対象から親へたどり、最初に確定済みのフォルダを返す。たとえば工事全体とグループ1の両方が確定済みなら、グループ1内のファイルに対してはグループ1を返す。該当なしは `None`。 |
+| `editor_info(directory)` | 指定フォルダの所有者JSONから作業者・端末・開始時刻などを読む。読み終えるまで、同じ所有者を登録・変更する処理を待たせる。 |
+| `observe_folder(directory)` | ダッシュボード用。`directory` に効いている確定元のパス（自分自身または親）と、`directory` 自身の所有者JSONを返す。該当しない項目は `None`。管理用の `.lock` は作らない。 |
 
-保存領域のルートやデータグループなど、確定したい既存フォルダを指定する。確定したフォルダと配下はアプリから読み込める。編集開始、ファイルの新規作成・上書き・追記、アプリで行う削除・改名は書込みと同じ扱いになる。
+これらの操作は、同じStorageの手順で読み書きするアプリ同士で効く。エクスプローラー等での直接操作にはOS側のアクセス権が適用される。
 
-```powershell
-python -m View.storage D:/analysis-data/A工事 --finalize
-python -m View.storage D:/analysis-data/A工事/データグループ1 --finalize
-python -m View.storage D:/analysis-data/A工事/データグループ1 --finalized-status
-python -m View.storage D:/analysis-data/A工事 --unfinalize
-```
+## 5. 保守
 
-GUIでは `python -m examples.storage_locks --gui` を起動し、「確定と参照専用」タブで試せる。ツリーには各フォルダの書込み状態と確定元を表示する。グループ1を確定して配下のデータ1を選ぶと、結果の読み込みは成功し、上書き・新規作成は履歴に拒否理由が出る。続いてA工事を確定し、A工事だけを解除すると、グループ1だけが参照専用に戻る。
+| API | 何を変更するか |
+| --- | --- |
+| `cleanup_guards()` | 管理フォルダの `guards/` 直下で、OSロックを取得できた `file-00.lock`〜`file-31.lock`、`editor-00.lock`〜`editor-31.lock` を削除する。対になる診断JSONも削除を試みる。使用中のロックや `editors/` の作業者情報は残る。 |
+| `cleanup_finalization_guard()` | 全端末のアプリを止めてから、管理フォルダ直下の `finalization.guard` を削除する。確定一覧は `finalized.json` に残り、次の保存などでガードが作り直される。 |
+| `Storage.upgrade(root)` | 全端末のアプリを止めてから、旧版の `storage.json` の `protocol` を1から2へ変え、旧版のガードを削除する。解析データと保存領域IDは保持する。作業者情報や使用中のガードがあれば中止する。 |
 
-Pythonでは `Storage.discover(directory)` で開き、`finalize(directory)`、`unfinalize(directory)`、`finalized_ancestor(path)` を使う。上の例では最後に工事全体を解除しても、グループ1自身の確定は残る。`StorageFinalizedError` に対象パスと確定フォルダが表示される。
+保守コマンドは `python -m View.storage --help` で確認できる。
 
-状態は管理フォルダの `finalized.json` に保存する。保存と確定の変更は `finalization.guard` で調整するため、確定前に取得したハンドルでも次の保存は拒否される。新規に `Path` などで書込みを行う機能を作る場合は `Storage.write_guard(path)` の中で操作する。フォルダを丸ごと移動・削除する場合は `include_descendants=True` を指定し、移動・改名では移動先も確認する。生のファイル操作を行うツールや、確定を確認する前の旧版アプリにはこの制御は及ばない。共有を利用するアプリをそろえて更新してから確定機能を使う。
+## 実行例
 
-全端末のアプリを終了した保守中は、確定用ガードを削除できる。コマンド実行中もアプリの起動を控える。使用中と判定したファイルは残し、その理由を表示する。
-
-```powershell
-python -m View.storage "D:/analysis-data/A工事" --cleanup-finalization-guard
-```
-
-対象には `storage.json` がある保存ルートを指定する。削除するのは `finalization.guard` だけである。確定情報の `finalized.json` は保持され、次の保存・確定・状態確認でガードが再作成される。
-
-## 工事の作業状況とログインを見る
-
-```powershell
-python -m View.storage_dashboard
-python -m View.storage_dashboard --storage-root "D:/analysis-data/A工事" --login-lock-directory "D:/application/accounts/login_locks"
-```
-
-引数なしでは架空の工事と利用者を表示する。各タブの「保存ルートを選ぶ」「ロック格納フォルダを選ぶ」から実データに切り替えられる。起動時の指定もタブごとに省略できる。ログイン用フォルダの親を指定する場合は `--accounts-directory` を使う。「確定と参照専用」には書込み状態、確定元、作業者、作業ホスト、編集開始時刻が並ぶ。作業者欄はフォルダ自身の所有者記録であり、強制終了後にも残る場合がある。実データを開く場合は、フォルダを展開して配下を確認する。選択行から確定・解除も操作できる。見本の上書き・新規作成は実際に編集権を取得して保存するため、同じフォルダに作業者が登録されていれば拒否される。
-
-「ログイン状況」では共有先にあるログイン用ファイルを再読し、ログイン中・残存ファイル・確認不可を区別する。端末名、PID、取得時刻は診断記録から読める場合に表示する。見本では「見本ユーザーをログアウト」を押すと一覧から行が消える。ダッシュボードの両タブは1分ごとに自動更新される。すぐに確認したい場合は各タブから手動で再読できる。 [ログインの仕組み](LOGIN_SESSION.md)
-
-## 単独Repositoryと前提
-
-保存領域外の読取りは実ファイルの共有ロックを使い、補助ファイルを作らない。保存時だけ対象の隣に一時.lockを置き、解放時に削除する。JSONLの直接追記は実ファイルも排他ロックする。単独Repositoryにはフォルダ全体の編集権はない。
-
-PortalockerのTemporaryFileLockへ、削除・再作成と待機者の競合対策を委譲する。依存はportalocker[win32]>=4.4.2,<5である。共有ルートを含む親階層へ全端末から到達でき、管理情報の作成・更新・削除権限が必要である。ロック不能時にロックなしへ切り替えない。
-
-規約を通らない外部アプリの書込みを遮断する仕組みではない。実SMB・Linux・ネットワーク分断時の競合は別途確認が必要である。
-
-## 調査と旧プロトコル
-
-一時ガードのJSONはacquired_at / user / host / process_id / lock_id / resources / purposeを記録する。取得後だけ更新し、取得失敗した待機者は書き換えない。異常終了時の最後の取得者情報であり、現在もそのプロセスが動いている証拠ではない。Windowsでは排他中に別ハンドルで読めない場合があり、取得者自身はfile_guardの戻り値でLockInfoを参照できる。
-
-管理プロトコルは2である。旧方式の領域は自動更新しない。全クライアントを停止・更新し、所有者情報を確認した後に`python -m View.storage D:/analysis-data --upgrade`で移行する。データと保存領域IDを維持して管理規約だけを更新する。
-
-## 競合の調べ方
-
-取得失敗の例外には、要求した操作、対象、ロック先が表示される。ガードの競合では、取得記録を読める場合に、直近の操作・対象・ユーザー・端末・PID・取得時刻も表示される。別のファイルの名前が出ている場合は、別の対象が同じガード枠を使っている。フォルダ編集の競合では、所有者JSONの場所も表示する。
-
-ガード取得側は、排他中の `.lock` を別ハンドルから読めない環境でも調べられるよう、隣に `*.lock.info.json` を作る。内容は調査用の取得記録で、取得中かどうかはOSの応答で判定する。作成できない場合や取得・解放の直前直後では、相手の記録を表示できないことがある。診断ファイルは解放時に片付け、残存ガードの清掃で取得できた場合も一緒に回収する。
-
-データ本体を置換するときの `PermissionError` には、ガードの取得失敗と区別できるよう保存先とOSの詳細を表示する。外部アプリがファイルを保持している場合、そのアプリのプロセス名はこの例外からは分からない。
-
-## 残存ガードの清掃
-
-main.py / View.end_to_endは開始時と終了時に清掃する。通常例外でも終了時確認を行い、残存対象と理由を表示する。強制終了・電源断では次回の開始時または保守時に確認する。
-
-```powershell
-python -m View.storage D:/analysis-data --cleanup
-```
-
-既存領域だけを対象にし、新規領域は作らない。upgradeとの併用は不可である。
-
-| API | 用途 |
-|---|---|
-| Storage.cleanup_guards() | 同じ保存領域の既知ガードを清掃 |
-| UseCase.storage.storage_session | 開始・終了時の清掃と結果通知 |
-| cleanup_lock_files(paths) | 呼出側が把握する単独ガードだけを指定して清掃 |
-
-対象はguards直下のfile-00〜31.lock / editor-00〜31.lockである。非待機のOSロックとファイル同一性の確認で、使用中や差し替わった対象を保護する。POSIXはロック保持中、Windowsは閉じた後に同一性を確認して削除し、共有制限時は短く再試行する。
-
-未知名・通常ファイル以外・リンクに差し替えられた管理場所は削除しない。storage.json / editorsの所有者情報 / 解析データも対象外である。保存領域IDが変わった場合は停止して報告する。清掃できない場合も取得者JSONを切り詰めない。
-
-LockCleanupReportはremovedとremainingを返し、remainingの各項目はpath / kind / reasonを持つ。kindはbusy（使用中）、error（権限・I/O等）、unsafe（未知名・差替え等）である。CLI終了コードは残存なし0、残存あり1、未設定・引数不正2である。本体処理の成功を清掃未完了だけで失敗扱いにはしない。
-
-共有利用中は別端末が後からガードを作れるため、常時0件は保証しない。所有者の強制引継ぎは清掃とは別の操作である。
-
-`python -m examples.storage_locks` は、空のフォルダから `Storage` の公開APIを直接実行する。[2] は同じ `.lock` の二重取得とデータ本体への直接操作、[3] は編集者の登録と保存確定時のガードを比較する。[4] は強制引継ぎ、[5] は処理中断時の解放、[6] は残存ガードの清掃、[7] は旧規約からの移行、[8] はルートとグループ単位の確定・解除を確認する。出力先を引数で指定すると、管理ファイルやサンプルデータを終了後に見られる。編集中の所有者JSONを手元で確認したいときは `--pause` を指定する。[実行例のコード](../examples/storage_locks.py)
-
-### PySide6でファイルの状態を観察する
-
-```powershell
-python -m examples.storage_locks --gui
-```
-
-1. **ファイル用ガードを取得**すると、`file-*.lock` が現れる。別の窓口から同じガードを試すと例外が表示され、データ本体への直接追記は成功する。
-2. **編集権を取得**すると、`editors` に所有者JSONが現れる。続けて **保存確定ガードを保持** すると、短時間の `editor-*.lock` も現れる。
-3. **保存してガードを解放**すると `editor-*.lock` が消え、所有者JSONは編集権を解放するまで残る。
-
-一覧の行を選ぶと、そのファイルのパスと内容を確認できる。排他中の `.lock` を直接開けない場合は、取得側が作成した診断用JSONを表示する。ガードを保持して観察する間はボタンで明示的に区間を延ばしており、通常の保存では書き込みが終わると解放される。閉じると編集権とガードを片付ける。 [実行例の画面](../View/storage_locks_gui.py)
-
-強制引継ぎは `python -m examples.shared_editing` で確認できる。[実行例のコード](../examples/shared_editing.py)
-
-グループ配下を一人でまとめて編集する場合は[グループの処理例](BATCH_PREPARATION.md#データグループとinfo進捗)を参照する。親子フォルダの自動排他ではなく、グループの編集権を全操作へ渡す構成である。
+- [StorageのAPIとガードを試す](../examples/storage_locks.py) · `python -m examples.storage_locks --gui`
+- [別端末への強制引継ぎを試す](../examples/shared_editing.py) · `python -m examples.shared_editing`
+- [確定状況と作業者を見る](../View/storage_dashboard.py) · `python -m View.storage_dashboard`

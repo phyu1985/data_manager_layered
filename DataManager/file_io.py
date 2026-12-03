@@ -333,11 +333,16 @@ def lock_file(
     read_only: bool = False,
     purpose: str = "save",
 ) -> Generator[None, None, None]:
-    """ 保存領域の排他を共有し、領域外の読取りでは入力側に管理ファイルを作らない。
+    """ Repositoryの入出力で、参照専用登録と保存領域に応じた排他経路を選ぶ。
+
+    register_path_read_onlyでメモリへ登録した入力は、read_only_inputで検出する。
+    登録先の読込ではデータ本体だけを共有ロックし、.lockや診断JSONは作らない。
+    書込みではguard_path_changeが同じ登録を照合し、該当するパスへの変更を拒否する。
     """
     validate_lock_timeout(timeout_seconds)
 
-    # 参照元は親にStorageがあっても本体をrbで開く。管理用.lockや診断JSONを作らない。
+    # メモリの参照専用登録を先に調べる。登録済みなら、親にStorageがあっても管理領域を使わず、
+    # データ本体をrbで開いてOSの共有ロックを取る。登録だけでは読込の排他まで行っていない。
     if read_only and read_only_input(path) is not None:
         with lock_data_file(path, timeout_seconds=timeout_seconds, mode="rb"):
             yield
